@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.5.4] - 2026-12-05
+
 ### Fixed
 
 - A refused upload or wizard request that carries a small body now gets its
