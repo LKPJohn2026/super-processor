@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { transpile } from "./transpile.mjs";
 
 // Use the installed compiler, not a second TS runner or a browser download.
 const source = await readFile(new URL("../src/api.ts", import.meta.url), "utf8");
-const { outputText: transpiled } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-});
+const { outputText: transpiled } = await transpile(source);
 // Vite replaces import.meta.env at build time; a data: module has no env, so
 // stand in a global the test controls, read when configuredOrigin() runs.
 const outputText = transpiled.replaceAll("import.meta.env", "globalThis.__viteEnv");

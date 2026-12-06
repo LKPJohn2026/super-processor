@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { transpile } from "./transpile.mjs";
 
 // The same transpile-and-import as api.test.mjs: the real api.ts, no browser.
 const source = await readFile(new URL("../src/api.ts", import.meta.url), "utf8");
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-});
+const { outputText } = await transpile(source);
 const moduleText = outputText.replaceAll("import.meta.env", "globalThis.__viteEnv");
 let moduleId = 0;
 

@@ -3,13 +3,11 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import ts from "typescript";
+import { transpile } from "./transpile.mjs";
 import { createServer, preview } from "vite";
 
 const source = await readFile(new URL("../src/frameGuard.ts", import.meta.url), "utf8");
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-});
+const { outputText } = await transpile(source);
 const guard = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 
 test("isFramed: a page in another page's frame does not start", () => {
