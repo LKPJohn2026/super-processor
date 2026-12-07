@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Result page compares the original with the restored video before you
+  keep it, with the same draggable line, side by side and A/B views as the
+  scene previews. A source that browsers cannot play (MPEG-2, AVI, 10-bit and
+  the like) is shown as the small copy the job already has, and the page says
+  so.
+
 ## [4.5.4] - 2026-12-05
 
 ### Fixed

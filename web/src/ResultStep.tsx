@@ -17,6 +17,7 @@ import {
   completeRange,
   currentVersion,
   markRange,
+  originalNote,
   outputPlace,
   rangeText,
   resultChips,
@@ -56,13 +57,17 @@ type StepProps = {
 };
 
 /**
- * 08 Result: the restored video in the viewer with the scene seams under
- * it; "Keep this video", "Fix part of it" (a marked part, fix chips and a
+ * 08 Result: the original and the restored video in the viewer, with the
+ * scene seams under them; "Keep this video", "Fix part of it" (a marked part, fix chips and a
  * note for a revise), the notes so far, the versions, and a More menu with
  * "Restore another video" and "Start over from the scenes…" (behind S7).
  */
 export function ResultStep({ origin, view, busy, message, onSend, stopped }: StepProps) {
   const src = outputSrc(origin, view.output_url);
+  const originalUrl = view.original?.url ?? null;
+  // An original this browser turned out not to play.
+  const [unplayable, setUnplayable] = useState<string | null>(null);
+  const original = originalUrl !== unplayable ? outputSrc(origin, originalUrl) : null;
   const [range, setRange] = useState<MarkedRange>(NO_RANGE);
   const [chosen, setChosen] = useState<ResultChipKey[]>([]);
   const [typed, setTyped] = useState("");
@@ -108,6 +113,8 @@ export function ResultStep({ origin, view, busy, message, onSend, stopped }: Ste
         <div className="result-left col gap16">
           {src ? (
             <CompareViewer
+              beforeSrc={original}
+              onBeforeError={() => setUnplayable(originalUrl)}
               afterSrc={src}
               afterLabel={resultTag(view.scale, version)}
               sceneName="The restored video"
@@ -123,10 +130,7 @@ export function ResultStep({ origin, view, busy, message, onSend, stopped }: Ste
             </div>
           )}
           {src ? (
-            <p className="caption subtle">
-              The wizard keeps no copy of the original to play beside it, so this is the restored video on
-              its own. The scene previews showed both.
-            </p>
+            <p className="caption subtle">{originalNote(original !== null, view.original?.small_copy ?? false)}</p>
           ) : null}
           <SeamNote seams={seams} error={view.seam_error ?? null} />
           {view.scale !== null && view.strength_summary ? (

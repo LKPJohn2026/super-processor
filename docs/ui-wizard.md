@@ -344,6 +344,13 @@ can reuse what it buffered for an unchanged URL, so both shells get the result a
 `/output.mp4?v=<modification time>`, and a revise changes the URL. The final mux
 uses `-movflags +faststart`.
 
+The Result compares the original with the restored video in the same viewer as
+the scene previews. `/jobs/<id>/original.mp4` is the source file itself when
+every browser can play it (8-bit 4:2:0 H.264 in MP4 or MOV, starting at 0), and
+otherwise `gemini_upload.mp4`, the small copy with the same frames; the page
+says when it is the copy. It is the only route that serves a file from outside
+the job's folder, and the job's id, not the request, picks that file.
+
 ## Frame alignment
 
 The same-frame/timing contract applies to supported CFR inputs; arbitrary VFR

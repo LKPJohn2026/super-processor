@@ -109,6 +109,7 @@ def test_no_route_answers_without_the_token(
         paths = (
             *_GUARDED_GETS,
             f"/jobs/{job_id}/output.mp4",
+            f"/jobs/{job_id}/original.mp4",
             f"/jobs/{job_id}/thumb.jpg",
             # A media signature is no key to the API.
             f"/api/state?t={TOKEN}",

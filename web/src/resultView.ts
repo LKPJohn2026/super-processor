@@ -211,3 +211,15 @@ export function compareScene(
     atS: (scene.start_s + scene.end_s) / 2,
   };
 }
+
+/** The line under the Result's viewer: what the left side of the wipe is. */
+export function originalNote(shown: boolean, smallCopy: boolean): string {
+  if (!shown) return "The original cannot be played here, so this is the restored video on its own.";
+  if (smallCopy) {
+    return (
+      "Drag the line to compare. Your original file was moved or does not play in a browser, so its side " +
+      "shows a smaller, more compressed copy: the real one looks a little better."
+    );
+  }
+  return "Drag the line to compare your original with the restored video.";
+}

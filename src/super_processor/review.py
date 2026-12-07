@@ -479,6 +479,9 @@ _API_POSTS = {
 # Files of any job, by its id: /jobs/<id>/output.mp4, thumb.jpg, a kept
 # version under outputs/, and the stills and previews the current job has.
 _JOB_MEDIA = re.compile(r"/jobs/([a-z0-9]{8,32})(/.+)")
+# The video before restoring. The only file served from outside the job's
+# folder: the source the job was made from, looked up by the job's id.
+ORIGINAL_PATH = "/original.mp4"
 _VERSION_URL = re.compile(r"/outputs/(v\d{3,6}\.mp4)")
 
 
@@ -758,6 +761,12 @@ def _wizard_handler(
                     return None
                 if job_dir.is_symlink() or not job_dir.is_dir():
                     return None
+                if scoped.group(2) == ORIGINAL_PATH:
+                    try:
+                        original = controller.original_media(scoped.group(1))
+                    except JobError:
+                        return None
+                    return (original.path, "video/mp4") if original else None
                 return _job_media(job_dir, scoped.group(2), scoped=True)
             state = controller.current_state()
             if not state.job_id:

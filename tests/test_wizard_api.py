@@ -295,6 +295,7 @@ def test_json_api_drives_upscale_flow(
         assert result["output_ready"] is True
         job_id = result["job_id"]
         assert result["output_url"].startswith(f"/jobs/{job_id}/output.mp4?v=")
+        assert result["original"]["url"].startswith(f"/jobs/{job_id}/original.mp4?v=")
         assert result["scale"] == 2
         assert result["strength"] == 0.5
         assert result["strength_summary"] == "strength 0.50"

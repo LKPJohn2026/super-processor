@@ -48,9 +48,9 @@ function keyOwner(target: EventTarget | null): "field" | "control" | null {
  * step a frame, B flips before/after, Z zooms to 100%; with `onMark`, I
  * and O mark the start and end of a part at the player's time.
  *
- * Without `beforeSrc` (the Result: the wizard serves no copy of the
- * original) it plays the restored video alone, with the same controls but
- * no Wipe, Side by side or A/B.
+ * Without `beforeSrc` (a Result whose original is gone or does not play)
+ * it plays the restored video alone, with the same controls but no Wipe,
+ * Side by side or A/B.
  */
 export function CompareViewer({
   beforeSrc,
@@ -62,6 +62,7 @@ export function CompareViewer({
   onDuration,
   onTime,
   onMark,
+  onBeforeError,
   timeline,
   positionLabel = "Position in the preview",
 }: {
@@ -76,6 +77,8 @@ export function CompareViewer({
   onTime?: (seconds: number) => void;
   // I / O: the start or end of a part, at the player's time.
   onMark?: (which: "start" | "end", seconds: number) => void;
+  // The browser cannot play the original.
+  onBeforeError?: () => void;
   // Drawn between the picture and the controls (the Result's seams).
   timeline?: ReactNode;
   positionLabel?: string;
@@ -107,7 +110,9 @@ export function CompareViewer({
   const sync = useCallback(() => {
     const a = after.current;
     const b = before.current;
-    if (!a || !b) return;
+    // A seek still running in a long film must finish before the next one,
+    // or the original would only ever seek and never show a frame.
+    if (!a || !b || b.seeking) return;
     if (Math.abs(b.currentTime - a.currentTime) > DRIFT_S) b.currentTime = a.currentTime;
   }, []);
 
@@ -299,6 +304,7 @@ export function CompareViewer({
           preload="auto"
           aria-hidden="true"
           tabIndex={-1}
+          onError={onBeforeError}
         />
         {stacked ? null : tag("Original", "left")}
       </div>

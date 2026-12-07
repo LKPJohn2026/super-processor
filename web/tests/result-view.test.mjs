@@ -14,6 +14,7 @@ const {
   completeRange,
   currentVersion,
   markRange,
+  originalNote,
   outputPlace,
   rangeText,
   resultChips,
@@ -133,4 +134,18 @@ test("the saved file's facts and place, and the before/after scene", () => {
   const view = { job: { scenes: [scene(0, 0, 10), scene(1, 10, 30), scene(2, 30, 40, { still_url: null })] } };
   assert.deepEqual(compareScene(view), { index: 1, label: "Scene 1", stillUrl: "/s1.jpg", atS: 20 });
   assert.equal(compareScene({ job: null }), null);
+});
+
+test("the line under the viewer says what the original side is", () => {
+  assert.match(originalNote(true, false), /compare your original with the restored video/);
+  assert.match(originalNote(true, true), /smaller, more compressed copy/);
+  assert.match(originalNote(false, false), /restored video on its own/);
+  // A copy that then fails to play is not described as shown.
+  assert.equal(originalNote(false, true), originalNote(false, false));
+});
+
+test("the Result gives the viewer the original, and drops one that fails", async () => {
+  const step = await readFile(new URL("../src/ResultStep.tsx", import.meta.url), "utf8");
+  assert.match(step, /beforeSrc=\{original\}/);
+  assert.match(step, /onBeforeError=\{\(\) => setUnplayable\(originalUrl\)\}/);
 });

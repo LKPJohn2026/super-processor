@@ -46,6 +46,7 @@ from .gemini import (
 from .gpu_heat import GpuHeat, SlowdownWatch, read_gpu_heat
 from .jobs import JobError, JobManifest, JobState, JobStore, utc_now_iso
 from .look import LOOK_BOUNDS
+from .original import Original, find_original
 from .output_versions import (
     OutputVersion,
     VersionKind,
@@ -817,6 +818,22 @@ def _output_url(job_dir: Path) -> str | None:
     return f"/jobs/{job_dir.name}/output.mp4?v={version}"
 
 
+def _original_view(job_dir: Path, source: Path) -> dict[str, Any] | None:
+    """The original to play beside the result: its URL, and whether it is only
+    the small copy. The URL changes with the file, like :func:`_output_url`."""
+    original = find_original(job_dir, source)
+    if original is None:
+        return None
+    try:
+        version = original.path.stat().st_mtime_ns
+    except OSError:
+        return None
+    return {
+        "url": f"/jobs/{job_dir.name}/original.mp4?v={version}",
+        "small_copy": original.small_copy,
+    }
+
+
 # The progress line while a version is copied (Windows; see can_link).
 _KEEPING_COPY = "Keeping a copy of this version"
 
@@ -1468,6 +1485,11 @@ class WizardController:
             finally:
                 self._work_lock.release()
 
+    def original_media(self, job_id: str) -> Original | None:
+        """The original video a job's Result plays, or ``None``."""
+        source = Path(self.store.load(job_id).source_path)
+        return find_original(self.store.job_dir(job_id), source)
+
     def interrupted(self, state: WizardState, busy: bool | None = None) -> bool:
         """True when ``state`` is on a run step no POST here moved it to.
 
@@ -1964,6 +1986,7 @@ class WizardController:
             cancellable = cancellable and not elsewhere
         output_ready = False
         output_url: str | None = None
+        original: dict[str, Any] | None = None
         scale: int | None = None
         strength: float | None = None
         summary: str | None = None
@@ -1976,9 +1999,9 @@ class WizardController:
             output_ready = output_url is not None
             versions = _versions_view(job_dir, state.job_id)
             if state.step is WizardStep.RESULT:
-                scale, strength, summary = _active_knobs(
-                    job_dir, Path(self.store.load(state.job_id).source_path)
-                )
+                source = Path(self.store.load(state.job_id).source_path)
+                scale, strength, summary = _active_knobs(job_dir, source)
+                original = _original_view(job_dir, source)
                 report = load_render_report(job_dir)
                 seams, seam_error = report["seams"], report["error"]
         looks: dict[str, Any] | None = None
@@ -2021,6 +2044,8 @@ class WizardController:
             "has_gemini_key": resolve_gemini_api_key() is not None,
             "output_ready": output_ready,
             "output_url": output_url,
+            # The video before restoring, to compare with it (RESULT only).
+            "original": original,
             # Every kept result of this job, oldest first (RESULT and DONE).
             "versions": versions,
             "scale": scale,

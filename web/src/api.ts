@@ -249,6 +249,9 @@ export type WizardView = {
   has_gemini_key: boolean;
   output_ready: boolean;
   output_url: string | null;
+  // The video before restoring, on the Result. `small_copy`: the source is
+  // gone or does not play in a browser, so this is the copy made for Gemini.
+  original?: { url: string; small_copy: boolean } | null;
   scale: number | null;
   strength: number | null;
   // Every span's strength, for the Result line; `strength` is the latest span's.
