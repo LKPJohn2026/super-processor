@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.5.7] - 2026-12-08
+
 ### Fixed
 
 - A note such as "lift the shadows" no longer makes them darker. Gemini was
