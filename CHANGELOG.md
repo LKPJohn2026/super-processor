@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.5.6] - 2026-12-08
+
 ### Fixed
 
 - The restored video has the original's colours in a browser. Old
