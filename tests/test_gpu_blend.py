@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from super_processor import span_sr
+from super_processor.colour import Colour
 from super_processor.regions import FEATHER, Region, strength_at
 from super_processor.upscale import STRUCTURE_SIGMA, yuv420_frame_bytes
 
@@ -56,6 +57,28 @@ def test_yuv_rgb_round_trip_keeps_every_plane(width: int, height: int) -> None:
     for got, want in zip(back, (y, u, v), strict=True):
         assert got.shape == want.shape
         assert (got.int() - want.int()).abs().max().item() <= 1
+
+
+@pytest.mark.parametrize(
+    ("matrix", "green"),
+    [("bt709", (173, 42, 26)), ("smpte170m", (145, 54, 34))],
+)
+def test_the_strongest_colours_survive_the_trip_through_rgb(
+    matrix: str, green: tuple[int, int, int]
+) -> None:
+    """Read with another matrix, BT.709 green falls outside RGB and is clipped."""
+    weights = Colour(matrix).weights
+    planes = [
+        torch.full((1, 1, size, size), level, dtype=torch.uint8)
+        for level, size in zip(green, (4, 2, 2), strict=True)
+    ]
+    rgb = span_sr.yuv420_to_rgb(planes[0], planes[1], planes[2], weights)
+    assert torch.allclose(rgb[0, :, 0, 0], torch.tensor([0.0, 1.0, 0.0]), atol=0.01)
+    back = span_sr.rgb_to_yuv420(rgb, weights)
+    assert all(
+        abs(int(plane.flatten()[0]) - level) <= 1
+        for plane, level in zip(back, green, strict=True)
+    )
 
 
 @needs_ffmpeg

@@ -1080,7 +1080,14 @@ def test_span_writes_every_frame_at_twice_the_size(
     assert fake.frames == [40]
     # The blend is prepared once for the clip, at 3 output pixels of detail.
     assert fake.blends == [
-        {"size": (160, 90), "strength": 0.2, "regions": (), "sigma": 3.0}
+        {
+            "size": (160, 90),
+            "strength": 0.2,
+            "regions": (),
+            "sigma": 3.0,
+            # The colour matrix of a small unlabelled video: BT.601.
+            "weights": (0.299, 0.114),
+        }
     ]
     # Streamed: nothing but the delivery file and its marker is left behind.
     assert sorted(p.name for p in output.parent.iterdir()) == [
@@ -1186,7 +1193,7 @@ def test_span_output_is_a_delivery_the_caller_only_renames(
     marker = json.loads(upscale.delivery_marker_path(raw).read_text("utf-8"))
     # libx264 here; h264_nvenc when the suite runs against NVENC.
     expected = upscale._delivery_marker(upscale.delivery_encoder("ffmpeg", (320, 180)))
-    assert marker["version"] == 3
+    assert marker["version"] == 4
     assert {key: marker[key] for key in expected} == expected
     assert marker["blend"]["strength"] == 0.3
     assert is_delivery(raw)
@@ -1213,9 +1220,10 @@ def test_a_marker_from_an_older_version_is_not_a_delivery(tmp_path: Path) -> Non
     old = {key: value for key, value in current.items() if key != "preset"}
     marker.write_text(json.dumps(old | {"version": 1}), encoding="utf-8")
     assert not is_delivery(video)
-    # Version 2 had every key version 3 has, so only the version tells.
-    marker.write_text(json.dumps(current | {"version": 2}), encoding="utf-8")
-    assert not is_delivery(video)
+    # Versions 2 and 3 had every key version 4 has, so only the version tells.
+    for version in (2, 3):
+        marker.write_text(json.dumps(current | {"version": version}), encoding="utf-8")
+        assert not is_delivery(video)
     marker.write_text("[]", encoding="utf-8")
     assert not is_delivery(video)
     marker.write_text("{broken", encoding="utf-8")

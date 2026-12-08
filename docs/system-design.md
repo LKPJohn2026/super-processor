@@ -156,7 +156,7 @@ codecs NVDEC cannot read fall back to software inside FFmpeg) applies the
 look's clean filter and writes packed `yuv420p` to a pipe. A reader thread
 fills blocks of about 128 MiB of input frames. The main thread hands each
 block to `span_sr.py`, which, in torch on the GPU, converts YUV to RGB
-(BT.601 limited range, bilinear chroma), runs SPAN, makes a Lanczos-3 2x
+(the source's own matrix, limited range, bilinear chroma), runs SPAN, makes a Lanczos-3 2x
 base, mixes `base + strength × (detail(SPAN) − detail(base))` with a Gaussian
 of 1.5 source pixels, and converts back to `yuv420p` (2x2-averaged chroma).
 Per-pixel strength comes from a map built once per clip on the GPU that
@@ -415,15 +415,38 @@ NVENC's H.264 took frames from 145x49 to 4096x4096 on the RTX 5090; outside
 that the output is `libx264`.
 
 The marker records `codec`, the encoder actually used, with its quality
-setting and `version: 3`. A revise splices into an output only when its
+setting and `version: 4`. A revise splices into an output only when its
 marker matches this version and this machine's encoder; anything else
 (outputs from earlier versions, or from the other encoder) is re-encoded
-once into the current settings first, so one file never mixes encoders. No
+once into the current settings first, so one file never mixes encoders. The
+exception is an output that version 3 or older made from an HD, full-range or
+RGB source: its colours were clipped or not converted as they are now, so a
+revise renders every segment again. No
 path offers HEVC or AV1. The legacy CLI export (`plans --choose`, recipe
 runs) is H.264 too: `libx264` by default, or `h264_nvenc`, `h264_qsv`,
 `h264_amf`, or `h264_videotoolbox` by name. Doctor requires `libx264` only,
 and reports whether `h264_nvenc` and CUDA decoding actually run (FFmpeg lists
 them without a GPU).
+
+### Colour labels
+
+A player that finds no colour label guesses from the picture's size: BT.601 for
+standard definition, BT.709 for HD. An upscale keeps the source's colour
+numbers but doubles its size, so an unlabelled 640x480 film made an unlabelled
+1280x960 one, and a browser drew its colours differently from the original's.
+
+Every file the wizard makes from a source (work clips, previews, renders, the
+copy Gemini watches) is therefore labelled with the source's matrix, primaries, transfer and
+limited range (`colour.py`). A missing part is filled in; with no label at all,
+it is the one a player would pick for the *source's* size: BT.709 from 1280
+pixels wide or above 576 lines, BT.601 below. The label is always whole, because
+Chromium ignores a partial one. Full-range and RGB sources are converted to
+limited-range YUV first, and the GPU step converts to RGB and back with the
+source's own matrix, so strong colours are not clipped.
+
+The Result page plays a source that browsers can play as it is. Chromium goes by
+height alone, so an unlabelled 1280x544 film is still drawn as BT.601 there,
+while its render is labelled BT.709.
 
 ### Reference-based offline evaluation
 

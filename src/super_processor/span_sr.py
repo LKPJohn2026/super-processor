@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from ._dist import GPU_INSTALL_HINT
+from .colour import BT601_WEIGHTS
 from .regions import FEATHER, KINDS, REGION_STRENGTH, Region
 from .upscale import UpscaleError, yuv420_frame_bytes
 
@@ -195,6 +196,8 @@ class Blend:
     taps: Any
     device: str
     dtype: Any
+    # Red's and blue's share of the source's luma (its colour matrix).
+    weights: tuple[float, float] = BT601_WEIGHTS
 
 
 def prepare_blend(
@@ -205,6 +208,7 @@ def prepare_blend(
     regions: tuple[Region, ...] = (),
     sigma: float,
     device: str = "cuda",
+    weights: tuple[float, float] = BT601_WEIGHTS,
 ) -> Blend:  # pragma: no cover - needs torch
     """The :class:`Blend` for a ``width`` x ``height`` source."""
     torch = importlib.import_module("torch")
@@ -219,6 +223,7 @@ def prepare_blend(
         # SPAN runs in half precision on the GPU; the CPU (tests) has no
         # fast half convolutions.
         dtype=torch.float16 if device.startswith("cuda") else torch.float32,
+        weights=weights,
     )
 
 
@@ -265,7 +270,7 @@ def restore_block(
     with torch.inference_mode():
         for first in range(0, count, max(1, batch)):
             part = source[first : first + max(1, batch)].to(blend.device)
-            rgb = yuv420_to_rgb(*split_yuv420(part, width, height))
+            rgb = yuv420_to_rgb(*split_yuv420(part, width, height), blend.weights)
             if dpir is not None:
                 from .dpir import denoise
 
@@ -273,8 +278,9 @@ def restore_block(
             if model is None:
                 mixed = rgb if scale == 1 else lanczos2x(rgb, blend.taps)
                 del rgb
-                target[first : first + len(part)].copy_(pack_yuv420(mixed.clamp_(0, 1)))
-                del mixed
+                packed = pack_yuv420(mixed.clamp_(0, 1), blend.weights)
+                target[first : first + len(part)].copy_(packed)
+                del mixed, packed
                 continue
             x = rgb.to(blend.dtype).contiguous(memory_format=torch.channels_last)
             up = model(x).float().clamp_(0.0, 1.0)
@@ -283,14 +289,16 @@ def restore_block(
             del rgb
             mixed = blend_detail(up, base, blend.share, blend.sigma)
             del up, base
-            target[first : first + len(part)].copy_(pack_yuv420(mixed.clamp_(0, 1)))
-            del mixed
+            packed = pack_yuv420(mixed.clamp_(0, 1), blend.weights)
+            target[first : first + len(part)].copy_(packed)
+            del mixed, packed
     return out
 
 
-# BT.601, limited range: what swscale uses for untagged yuv <-> rgb, so the
-# GPU path keeps the colours the FFmpeg one had.
-_KR, _KB = 0.299, 0.114
+# Limited range, with the source's own matrix both ways (``weights``, see
+# :mod:`super_processor.colour`). With another one, strong colours fall outside
+# 0-1 in RGB and are clipped: BT.709 green read as BT.601 came out at 218, not
+# 255.
 
 
 def split_yuv420(
@@ -310,7 +318,9 @@ def split_yuv420(
     return y, u, v
 
 
-def yuv420_to_rgb(y: Any, u: Any, v: Any) -> Any:  # pragma: no cover - needs torch
+def yuv420_to_rgb(
+    y: Any, u: Any, v: Any, weights: tuple[float, float] = BT601_WEIGHTS
+) -> Any:  # pragma: no cover - needs torch
     """uint8 Y, U, V planes to float RGB (N x 3 x h x w, 0-1).
 
     Chroma is upsampled bilinearly, then cropped to the luma size.
@@ -330,14 +340,17 @@ def yuv420_to_rgb(y: Any, u: Any, v: Any) -> Any:  # pragma: no cover - needs to
         return full[..., :height, :width]
 
     cb, cr = up(u), up(v)
-    kg = 1.0 - _KR - _KB
-    r = luma + 2 * (1 - _KR) * cr
-    b = luma + 2 * (1 - _KB) * cb
-    g = luma - (2 * _KB * (1 - _KB) * cb + 2 * _KR * (1 - _KR) * cr) / kg
+    kr, kb = weights
+    kg = 1.0 - kr - kb
+    r = luma + 2 * (1 - kr) * cr
+    b = luma + 2 * (1 - kb) * cb
+    g = luma - (2 * kb * (1 - kb) * cb + 2 * kr * (1 - kr) * cr) / kg
     return torch.cat([r, g, b], 1).clamp_(0.0, 1.0)
 
 
-def rgb_to_yuv420(rgb: Any) -> tuple[Any, Any, Any]:  # pragma: no cover - torch
+def rgb_to_yuv420(
+    rgb: Any, weights: tuple[float, float] = BT601_WEIGHTS
+) -> tuple[Any, Any, Any]:  # pragma: no cover - torch
     """Float RGB (0-1) to uint8 Y, U, V planes; chroma is a 2x2 average.
 
     An odd size averages the last row or column with itself, so the chroma
@@ -346,9 +359,10 @@ def rgb_to_yuv420(rgb: Any) -> tuple[Any, Any, Any]:  # pragma: no cover - torch
     f = importlib.import_module("torch.nn.functional")
     torch = importlib.import_module("torch")
     r, g, b = rgb[:, 0:1], rgb[:, 1:2], rgb[:, 2:3]
-    luma = _KR * r + (1 - _KR - _KB) * g + _KB * b
-    cb = (b - luma) / (2 * (1 - _KB))
-    cr = (r - luma) / (2 * (1 - _KR))
+    kr, kb = weights
+    luma = kr * r + (1 - kr - kb) * g + kb * b
+    cb = (b - luma) / (2 * (1 - kb))
+    cr = (r - luma) / (2 * (1 - kr))
     height, width = rgb.shape[-2:]
     pad = (0, width % 2, 0, height % 2)
 
@@ -367,11 +381,13 @@ def rgb_to_yuv420(rgb: Any) -> tuple[Any, Any, Any]:  # pragma: no cover - torch
     )
 
 
-def pack_yuv420(rgb: Any) -> Any:  # pragma: no cover - needs torch
+def pack_yuv420(
+    rgb: Any, weights: tuple[float, float] = BT601_WEIGHTS
+) -> Any:  # pragma: no cover - needs torch
     """Float RGB frames as packed yuv420p rows (uint8, N x bytes)."""
     torch = importlib.import_module("torch")
     count = rgb.shape[0]
-    planes = rgb_to_yuv420(rgb)
+    planes = rgb_to_yuv420(rgb, weights)
     return torch.cat([plane.reshape(count, -1) for plane in planes], 1)
 
 

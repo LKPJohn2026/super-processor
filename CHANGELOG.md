@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The restored video has the original's colours in a browser. Old
+  standard-definition files usually do not say which colour standard they use,
+  and players guess it from the size, so the 2x video was drawn with slightly
+  other colours than the original. Everything the wizard makes from a video is now
+  labelled with that video's colours.
+- Strong reds, greens and blues in HD videos are no longer clipped by the
+  upscale.
+- Full-range videos (some phones and screen recordings) keep their darkest and
+  brightest parts, and RGB videos in HD get the right colours.
+
 ### Changed
+
+- The first change to part of a video that an older version rendered encodes
+  that video again once. If its source is HD, full-range or RGB, every scene is
+  rendered again, because the old colours would not match. To see a scene's right colours in a job that was already under
+  way, redo its preview.
 
 - The README opens with what the program does, a before and after, what you
   need, what is sent to Google and what it cannot do yet. The technical

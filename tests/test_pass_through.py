@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from super_processor.colour import read_colour
 from super_processor.gemini import GeminiClient
 from super_processor.look import ShotLook
 from super_processor.regions import Region
@@ -554,9 +555,11 @@ def test_pass_through_is_one_encode_straight_from_the_source(
     assert command[command.index("-i") + 1] == str(source)
     assert ("-hwaccel" in command) is nvdec
     picture = command[command.index("-vf") + 1]
-    assert picture.startswith("setpts=PTS-STARTPTS," + look.clean_filter())
+    start = f"{read_colour(source).prepare},setpts=PTS-STARTPTS,{look.clean_filter()}"
+    assert picture.startswith(start)
     assert "scale=320:180:flags=lanczos" in picture
-    assert picture.endswith(look.finish_filter())
+    # The look's finish step, then the label with the source's colours.
+    assert picture.endswith(f"{look.finish_filter()},{read_colour(source).label}")
     assert "gblur" not in picture and "lut2" not in picture
     # Encoded once, straight into the settings every delivery part shares.
     encoder = upscale.delivery_encoder("ffmpeg", (320, 180))

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .colour import read_colour
 from .doctor import which
 from .recipe import OpName, Recipe, RecipeOp, TargetMode
 from .tools import FILE_INPUT, resolve_argv
@@ -355,7 +356,10 @@ def build_ffmpeg_plan(
     if transform is not None:
         encode_filters.append(transform)
     if reframe is not None:
-        encode_filters.append(reframe)
+        # The new size must not change what a player guesses for an
+        # unlabelled source's colours.
+        colour = read_colour(input_path)
+        encode_filters.extend([colour.prepare, reframe, colour.label])
     filter_graph = _join_filters(encode_filters)
 
     encode_argv = [

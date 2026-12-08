@@ -42,6 +42,7 @@ from typing import IO, Any, Protocol
 
 from .atomic_io import unlink_quietly
 from .cancel import Cancelled, stop_process
+from .colour import BT601_WEIGHTS, Colour, read_colour
 from .dpir import DpirError, ffmpeg_look, gpu_clean_filter, level_of, note_level
 from .look import LookError, ShotLook
 from .regions import Region, regions_from_dicts, strength_expr
@@ -50,11 +51,13 @@ from .tools import FILE_INPUT, resolve_argv, tool_path
 UPSCALE_PLAN_FILE = "upscale_plan.json"
 CHUNK_SECONDS = 8.0
 CHUNK_OVERLAP_S = 0.5
-# 3: H.264 from NVENC or libx264, named in the marker. Outputs from an
-# older version, or from the other encoder, are not spliced into: a revise
+# 3: H.264 from NVENC or libx264, named in the marker.
+# 4: labelled with the source's colours (see :mod:`super_processor.colour`),
+# so a part joined by stream copy never changes the label mid-film. Outputs
+# from an older version, or from the other encoder, are not spliced into: a revise
 # encodes them again first (see apply_range_revise), so one file never mixes
 # encoders.
-DELIVERY_VERSION = 3
+DELIVERY_VERSION = 4
 # What the decoder does before DPIR, in a DPIR scene's blend record.
 DPIR_CLEAN = "deblock+temporal-hqdn3d"
 NVENC = "h264_nvenc"
@@ -516,6 +519,7 @@ class FakeUpscaleEngine:
                 str(request.source),
                 "-vf",
                 _join_filters(
+                    read_colour(request.source).prepare,
                     request.ffmpeg_look.clean_filter(),
                     f"scale=iw*{request.scale}:ih*{request.scale}",
                 ),
@@ -641,9 +645,12 @@ def plain_delivery(
     rate = _frame_rate(request.source) if encoder == NVENC else None
     dest.parent.mkdir(parents=True, exist_ok=True)
     delivery_marker_path(dest).unlink(missing_ok=True)
+    colour = read_colour(request.source)
     picture = _join_filters(
+        colour.prepare,
         _base_chain(out[0], out[1], request.ffmpeg_look),
         request.ffmpeg_look.finish_filter(),
+        colour.label,
     )
     tmp = dest.with_name(dest.stem + ".encoding" + dest.suffix)
     try:
@@ -934,7 +941,9 @@ def _stream_span(loaded: _Loaded, request: UpscaleRequest) -> Path:
     per_block = block_frames(width, height)
     slack = max(FRAME_SLACK, int(want * 0.02))
     # With DPIR on the GPU the decoder keeps deblock and hqdn3d's temporal half.
-    clean = gpu_clean_filter(request.look, dpir)
+    # The GPU reads limited-range YUV, whatever the source holds.
+    colour = read_colour(source)
+    clean = _join_filters(colour.prepare, gpu_clean_filter(request.look, dpir))
     decode = [
         tool_path("ffmpeg"),
         *_QUIET,
@@ -958,6 +967,7 @@ def _stream_span(loaded: _Loaded, request: UpscaleRequest) -> Path:
         strength=request.strength,
         regions=request.regions,
         sigma=STRUCTURE_SIGMA * SPAN_SCALE,
+        weights=colour.weights,
     )
     report = request.on_progress
     blocks: queue.Queue[bytearray | None] = queue.Queue(maxsize=2)
@@ -1316,10 +1326,14 @@ def trim_source(
     Frame-accurate, so it re-encodes, but at ``-qp 0`` so the engine and the
     chunk join see the decoded pixels unchanged. Work clips are short-lived.
     ``video_filter`` (a look's clean step, or a timestamp reset) must not
-    change the frame count.
+    change the frame count. The clip is limited-range YUV and labelled with
+    the source's colours, so what is made from it gets the same label as
+    what is made from the source.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    filters = ["-vf", video_filter] if video_filter else []
+    colour = read_colour(source)
+    picture = _join_filters(colour.prepare, video_filter, colour.label)
+    filters = ["-vf", picture] if picture else []
     _run_ffmpeg(
         [
             ffmpeg_bin,
@@ -1433,6 +1447,7 @@ def blend_filter(
     *,
     regions: tuple[Region, ...] = (),
     sigma: float = 0.0,
+    colour: Colour | None = None,
 ) -> str:
     """Mix the restored picture (input 0) with a lanczos upscale of input 1.
 
@@ -1449,14 +1464,18 @@ def blend_filter(
     drawn once, not an expression per pixel, which ran at about 5 frames a
     second at 1280x960. The base is padded by a second of its last frame so a
     few missing frames do not leave the tail unmixed. The base gets the look's
-    clean step, as the engine input did, and the mix gets its finish step.
+    clean step, as the engine input did, and the mix gets its finish step
+    and ``colour``'s label (the colours of input 1).
     """
     _require_strength(strength)
     look = look or ShotLook()
+    colour = colour or Colour()
     base = _join_filters(
-        _base_chain(width, height, look), "tpad=stop_mode=clone:stop_duration=1"
+        colour.prepare,
+        _base_chain(width, height, look),
+        "tpad=stop_mode=clone:stop_duration=1",
     )
-    finish = look.finish_filter()
+    finish = _join_filters(look.finish_filter(), colour.label)
     mixed = "[mix];[mix]" + finish + "[v]" if finish else "[v]"
     if sigma <= 0:
         graph = (
@@ -1576,6 +1595,7 @@ def encode_delivery(
     on_progress: ProgressFn | None = None,
     frames_in: FramesIn | None = None,
     dpir: int = 0,
+    colours_of: Path | None = None,
 ) -> Path:
     """Encode a picture once into the settings every splice part shares.
 
@@ -1591,14 +1611,16 @@ def encode_delivery(
     and the strength are only recorded. Its feeder reports its own progress.
     ``dpir`` is recorded with the blend: the level DPIR cleaned the picture
     at, so a file made without it is never reused for a span that asks.
+    The file is labelled with the colours of ``blend_with``, else of
+    ``source``; ``colours_of`` names another file to take the label from.
     """
     look = look or ShotLook()
     record = _blend_record(strength, regions, dpir) if blend_with is not None else None
-    finish = look.finish_filter()
     if frames_in is not None:
-        if record is None:
+        if blend_with is None or record is None:
             raise UpscaleError("a piped picture is always blended")
-        return _encode_piped(frames_in, dest, look, ffmpeg_bin, record)
+        label = read_colour(colours_of or blend_with).label
+        return _encode_piped(frames_in, dest, look, ffmpeg_bin, record, label)
     if source is None:
         raise UpscaleError("encode_delivery needs a source or frames_in")
     if not concat and is_delivery(source, ffmpeg_bin=ffmpeg_bin):
@@ -1626,6 +1648,9 @@ def encode_delivery(
     size = _frame_size(picture_file)
     encoder = delivery_encoder(ffmpeg_bin, size)
     rate = _frame_rate(picture_file) if encoder == NVENC else None
+    colour = read_colour(blend_with or picture_file)
+    if colours_of is not None:
+        colour = replace(read_colour(colours_of), prepare=colour.prepare)
     if blend_with is not None:
         if size is None:
             raise UpscaleError(f"could not read the frame size of {source}")
@@ -1637,12 +1662,18 @@ def encode_delivery(
         picture = [
             "-filter_complex",
             blend_filter(
-                size[0], size[1], strength, look, regions=regions, sigma=sigma
+                size[0],
+                size[1],
+                strength,
+                look,
+                regions=regions,
+                sigma=sigma,
+                colour=colour,
             ),
             "-map",
             "[v]",
         ]
-    elif finish:
+    elif finish := _join_filters(colour.prepare, look.finish_filter(), colour.label):
         picture = ["-filter_complex", f"[0:v]{finish}[v]", "-map", "[v]"]
     tmp = dest.with_name(dest.stem + ".encoding" + dest.suffix)
     try:
@@ -1817,15 +1848,18 @@ def _encode_piped(
     look: ShotLook,
     ffmpeg_bin: str,
     record: dict[str, Any],
+    label: str = "",
 ) -> Path:
     """:func:`encode_delivery` of yuv420p frames written to the encoder's
-    stdin. Only a look's finish step (eq, grain) still runs on the CPU."""
+    stdin. Only a look's finish step (eq, grain) still runs on the CPU.
+    ``label`` is the source's :attr:`~super_processor.colour.Colour.label`:
+    raw frames carry none of their own."""
     width, height, rate, feed = frames_in
     dest.parent.mkdir(parents=True, exist_ok=True)
     delivery_marker_path(dest).unlink(missing_ok=True)
     tmp = dest.with_name(dest.stem + ".encoding" + dest.suffix)
     encoder_name = delivery_encoder(ffmpeg_bin, (width, height))
-    finish = look.finish_filter()
+    finish = _join_filters(look.finish_filter(), label)
     command = [
         ffmpeg_bin,
         *_QUIET,
@@ -2142,7 +2176,10 @@ def apply_range_revise(
         )
     require_supported_timing(current, ffmpeg_bin=ffmpeg_bin)
     if not is_delivery(current, ffmpeg_bin=ffmpeg_bin):
-        current = encode_delivery(current, work / "current.mp4", ffmpeg_bin=ffmpeg_bin)
+        # It may have no label, and its size is not the source's.
+        current = encode_delivery(
+            current, work / "current.mp4", ffmpeg_bin=ffmpeg_bin, colours_of=source
+        )
     keys = keyframe_times(current, ffprobe_bin=_ffprobe_for(ffmpeg_bin))
     start, end = snap_to_keyframes(keys, span.start_s, span.end_s, duration_s)
     if on_revise_range is not None:
@@ -2232,7 +2269,8 @@ def render_plan(
     A pending range on an existing output is spliced in by
     :func:`apply_range_revise`. Anything else (the first render, a pending
     span over the whole file, a scale change, an output at another scale
-    than the pending range) renders every shot again.
+    than the pending range, or one whose colours an older version did not
+    convert) renders every shot again.
     """
     require_supported_timing(source, ffmpeg_bin=ffmpeg_bin)
     pending = plan.pending
@@ -2243,6 +2281,7 @@ def render_plan(
         # An output rendered at another scale (4x, before it was retired,
         # with the plan now loaded at 2x) cannot take a 2x range.
         and rendered_scale(source, output) in (None, pending.scale)
+        and _same_numbers(source, output)
     ):
         return apply_range_revise(
             source,
@@ -2264,6 +2303,21 @@ def render_plan(
         duration_s=duration_s,
         on_progress=on_progress,
     )
+
+
+def _same_numbers(source: Path, output: Path) -> bool:
+    """Whether a range made now has the colour numbers ``output`` has.
+
+    Before version 4 a full-range or RGB source was not converted the way it
+    is now, and the GPU step clipped strong colours that were not BT.601 (HD
+    videos). A new label cannot mend that output: the range would differ in
+    brightness or hue from what is around it.
+    """
+    colour = read_colour(source)
+    if not colour.converts and colour.weights == BT601_WEIGHTS:
+        return True
+    version = (_read_marker(output) or {}).get("version")
+    return isinstance(version, int) and version >= 4
 
 
 def rendered_scale(source: Path, output: Path) -> int | None:

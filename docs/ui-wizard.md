@@ -263,7 +263,7 @@ one-frame test encode shows NVENC works on this machine, otherwise libx264
 preset `faster`, CRF 16. Both force an IDR frame every second and use no
 B-frames, and every part of a job uses the same encoder so parts join by
 stream copy. A sidecar `output.mp4.delivery.json` records the encoder
-actually used (`codec`), its quality setting, and `version: 3`. A result
+actually used (`codec`), its quality setting, and `version: 4`. A result
 note re-upscales its range widened out to the nearest keyframes, and the head
 and tail are stream-copied for a single-recipe revision. A note that changes
 scale or crosses multiple stored recipe spans re-renders the whole clip from
@@ -273,7 +273,9 @@ retuned. The upscaled frames are piped straight into the delivery encode,
 with no lossless intermediate file. An output whose marker is from an
 earlier version or names the other encoder is re-encoded once into the
 current settings before a revise splices into it, so one file never mixes
-encoders.
+encoders. An output that version 3 or older made from an HD, full-range or RGB
+source is rendered again in full instead (see
+[Colour labels](system-design.md#colour-labels)).
 
 NVENC replaced x264 on machines that have it because the x264 encode was
 about half the CPU of a render, which ran the CPU to 95 C on a 20-minute

@@ -31,9 +31,10 @@ for this train.
   normalization or full source-timestamp-preserving VFR support is claimed.
 - Restoration delivery and previews are H.264 only:
   `h264_nvenc` (`p5`, CQ 17, level 4.1 or higher, 145x49 to 4096x4096) when
-  a cached test encode works, else `libx264` `faster` CRF 16; the marker records the encoder and `version: 3`, and an
+  a cached test encode works, else `libx264` `faster` CRF 16; the marker records the encoder and `version: 4`, and an
   output from an earlier version or the other encoder is re-encoded once
-  before a revise splices into it. The legacy CLI export is H.264 too
+  before a revise splices into it (from an HD, full-range or RGB source, one
+  that version 3 or older made is rendered again in full). The legacy CLI export is H.264 too
   (`libx264` by default); nothing writes HEVC or AV1. Doctor requires
   `libx264` only and reports whether NVENC and CUDA decoding run.
 - Synthetic tests force `libx264` and fake the GPU block with an FFmpeg

@@ -265,7 +265,7 @@ def test_each_encoder_has_its_own_settings() -> None:
     x264 = upscale._delivery_marker(X264)
     assert nvenc["codec"] == NVENC and nvenc["cq"] == 17 and "crf" not in nvenc
     assert x264["codec"] == X264 and x264["crf"] == 16 and "cq" not in x264
-    assert nvenc["version"] == x264["version"] == 3
+    assert nvenc["version"] == x264["version"] == 4
 
 
 @pytest.mark.parametrize(

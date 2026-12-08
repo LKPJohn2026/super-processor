@@ -23,6 +23,7 @@ from typing import Any
 
 from .atomic_io import read_text_retrying, unlink_quietly, write_text_atomic
 from .cancel import stop_process
+from .colour import read_colour
 from .segments import SEGMENTS_FILE_NAME, STILLS_DIR_NAME, WIZARD_SEGMENTS_KIND
 from .shots import (
     CONTENTS,
@@ -155,8 +156,10 @@ def gemini_copy_command(
     Only the first video stream goes in: no sound, subtitles, data or
     attachments, and none of the source's metadata or chapters (a phone
     video's GPS location, title, author, comments and creation time stay
-    on this computer).
+    on this computer). It is labelled with the source's colours, because a
+    player would guess others for an HD video made small.
     """
+    colour = read_colour(source)
     edge = GEMINI_COPY_LONG_EDGE
     # Shrink only, keep the aspect ratio, and keep even dimensions.
     even = f"trunc(min({edge},%s)/2)*2"
@@ -178,7 +181,11 @@ def gemini_copy_command(
         "-dn",
         *NO_METADATA,
         "-vf",
-        f"{fit},format=yuv420p",
+        ",".join(
+            part
+            for part in (colour.prepare, fit, "format=yuv420p", colour.label)
+            if part
+        ),
         "-c:v",
         "libx264",
         "-preset",
