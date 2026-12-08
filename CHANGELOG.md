@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A note such as "lift the shadows" no longer makes them darker. Gemini was
+  given the range of each control but not which way it goes, and turned gamma
+  the wrong way; it is now told what every control does to the picture.
+
 ## [4.5.6] - 2026-12-08
 
 ### Fixed

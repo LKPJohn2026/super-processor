@@ -37,6 +37,28 @@ LOOK_BOUNDS: dict[str, tuple[float, float, float]] = {
     "grain": (0.0, 1.0, 0.0),
 }
 
+# What each value does to the picture, in the words Gemini is given. Measured,
+# not assumed (tests/test_look.py checks the directions): told only the ranges,
+# Gemini lowered gamma when an editor asked it to lift the shadows.
+LOOK_MEANINGS: dict[str, str] = {
+    "deblock": "higher removes more compression blocks",
+    "denoise": "higher removes more noise and grain, and some fine detail",
+    "contrast": (
+        "higher makes shadows darker and highlights brighter, which can burn "
+        "out white; lower softens both, but turns black grey"
+    ),
+    "brightness": (
+        "higher makes everything lighter by the same amount, which turns black "
+        "grey and can burn out white; lower makes everything darker"
+    ),
+    "saturation": "higher gives more colour, lower takes colour out",
+    "gamma": (
+        "higher lifts the shadows and midtones and leaves white alone; lower "
+        "darkens them"
+    ),
+    "grain": "higher adds more film grain",
+}
+
 # hqdn3d at denoise=1.0: luma/chroma spatial, luma/chroma temporal. Temporal
 # stays near the filter default so moving edges do not ghost.
 _DENOISE_MAX = (6.0, 4.5, 6.0, 4.5)

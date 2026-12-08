@@ -182,7 +182,7 @@ def test_a_shot_without_an_end_is_watched_to_the_end(tmp_path: Path) -> None:
     parts = transport.bodies[-1]["contents"][-1]["parts"]
     clip = next(part for part in parts if "fileData" in part)
     assert clip["videoMetadata"] == {"fps": 1.0, "startOffset": "4.000s"}
-    assert "denoise 0 to 1 (no change at 0)" in parts[0]["text"]
+    assert "denoise 0 to 1 (no change at 0; " in parts[0]["text"]
     assert "capped at strength 0.25" in parts[0]["text"]
     assert "from [1, 2]" in parts[0]["text"]
 

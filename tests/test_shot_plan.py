@@ -21,7 +21,7 @@ from loop_driver import (
 )
 
 from super_processor.gemini import GeminiClient, GeminiError
-from super_processor.look import LOOK_BOUNDS, ShotLook
+from super_processor.look import LOOK_BOUNDS, LOOK_MEANINGS, ShotLook
 from super_processor.shot_plan import (
     CHECK_PROBLEMS,
     PROTECTED_STRENGTH,
@@ -297,6 +297,9 @@ def test_gemini_propose_and_check_requests(tmp_path: Path) -> None:
     body = transport.bodies[0]
     text = body["contents"][0]["parts"][0]["text"]
     assert "deblock 0 to 1" in text and "[1, 2]" in text and "0.6" in text
+    # A range alone does not say which way a control goes.
+    for name, meaning in LOOK_MEANINGS.items():
+        assert f"{name} " in text and meaning in text
     schema = body["generationConfig"]["responseSchema"]
     assert (
         "grain"
@@ -310,13 +313,14 @@ def test_gemini_propose_and_check_requests(tmp_path: Path) -> None:
             scales=(2,),
             protected_strength=0.6,
         )
-    checker = GeminiClient(
-        api_key="k", transport=_Transport({"shots": [{"index": 0, "ok": True}, 3]})
-    )
+    checking = _Transport({"shots": [{"index": 0, "ok": True}, 3]})
+    checker = GeminiClient(api_key="k", transport=checking)
     verdicts = checker.check_previews(
         shots=[{"index": 0}], pairs=[(jpg, jpg)], problems=CHECK_PROBLEMS
     )
     assert verdicts == [{"index": 0, "ok": True}]
+    checked = checking.bodies[0]["contents"][0]["parts"][0]["text"]
+    assert all(meaning in checked for meaning in LOOK_MEANINGS.values())
     with pytest.raises(GeminiError, match="one still pair"):
         checker.check_previews(shots=[{}], pairs=[], problems=())
     empty = GeminiClient(api_key="k", transport=_Transport({"nope": 1}))

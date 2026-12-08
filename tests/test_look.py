@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from super_processor.look import LookError, ShotLook
+from super_processor.look import LOOK_BOUNDS, LOOK_MEANINGS, LookError, ShotLook
 from super_processor.upscale import (
     FakeUpscaleEngine,
     UpscaleError,
@@ -50,6 +50,36 @@ def test_look_bounds_and_neutral_filters() -> None:
     with pytest.raises(LookError):
         ShotLook.from_dict(["denoise"])
     assert ShotLook.from_dict(None) == neutral
+
+
+def _finished(level: int, look: ShotLook) -> int:
+    """The luma a flat grey at ``level`` has after the look's finish step."""
+    picture = f"format=yuv420p,lutyuv=y={level}:u=128:v=128,{look.finish_filter()}"
+    done = subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x64:r=1:d=1",
+         "-vf", picture, "-frames:v", "1", "-f", "rawvideo",
+         "-pix_fmt", "yuv420p", "-"],
+        check=True,
+        capture_output=True,
+    )  # fmt: skip
+    return done.stdout[0]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg required")
+def test_the_controls_do_what_gemini_is_told_they_do() -> None:
+    assert list(LOOK_MEANINGS) == list(LOOK_BOUNDS)
+    black, shadow, light, white = 16, 50, 200, 235
+    # Gamma up lifts the shadows and leaves white; gamma down darkens them.
+    assert _finished(shadow, ShotLook(gamma=1.2)) > shadow + 8
+    assert _finished(white, ShotLook(gamma=1.2)) == white
+    assert _finished(shadow, ShotLook(gamma=0.85)) < shadow - 8
+    # Contrast up darkens the shadows and burns the highlights.
+    assert _finished(shadow, ShotLook(contrast=1.15)) < shadow - 5
+    assert _finished(light, ShotLook(contrast=1.15)) > light + 5
+    assert _finished(black, ShotLook(contrast=0.85)) > black + 8
+    # Brightness moves everything, black too.
+    assert _finished(black, ShotLook(brightness=0.06)) > black + 8
+    assert _finished(light, ShotLook(brightness=-0.06)) < light - 8
 
 
 def test_look_filters_follow_the_fixed_order() -> None:

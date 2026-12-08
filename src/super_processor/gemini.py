@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from .atomic_io import write_text_atomic
+from .look import LOOK_MEANINGS
 from .models import resolve_secret
 from .textline import one_line
 
@@ -1228,6 +1229,10 @@ _SHOT_LABELS_SCHEMA: dict[str, Any] = {
 }
 
 
+def _look_meanings() -> str:
+    return "; ".join(f"{name}: {text}" for name, text in LOOK_MEANINGS.items())
+
+
 _LOOK_PROPERTIES: dict[str, Any] = {
     name: {"type": "number"}
     for name in (
@@ -1763,7 +1768,8 @@ class GeminiClient:
         if len(stills) != len(shots):
             raise GeminiError("propose_looks needs one still per shot")
         limits = "; ".join(
-            f"{name} {low:g} to {high:g} (no change at {neutral:g})"
+            f"{name} {low:g} to {high:g} (no change at {neutral:g}; "
+            f"{LOOK_MEANINGS[name]})"
             for name, (low, high, neutral) in bounds.items()
         )
         intro = (
@@ -1789,9 +1795,12 @@ class GeminiClient:
             "look. "
             f"Pick one scale for the whole video from {list(scales)}. If a "
             "shot has an editor_note, follow it; current shows its settings "
-            "now. A shot with dpir is already denoised more strongly by the "
-            "editor's choice, on top of the look's denoise; leave its "
-            "denoise as it is. Return a short reason per shot in plain words."
+            "now. To lift or open up dark parts, raise gamma and do not raise "
+            "contrast, which darkens them again; to bring back burnt-out "
+            "white, lower brightness or contrast. A shot with dpir is already "
+            "denoised more strongly by the editor's choice, on top of the "
+            "look's denoise; leave its denoise as it is. Return a short reason per "
+            "shot in plain words."
         )
         if video is not None:
             intro += (
@@ -2003,7 +2012,8 @@ class GeminiClient:
             "Pass a shot that simply looks better. For a failed shot, return "
             "corrected strength and look (usually lower strength, or more "
             "deblock/denoise for fake texture); for a passed shot return its "
-            "settings unchanged. Each shot's 'shimmer' is measured on the "
+            f"settings unchanged. What the look values do: {_look_meanings()}. "
+            "Each shot's 'shimmer' is measured on the "
             "moving previews: how much less stable its added texture is than "
             "the source's (1 is the same, above 1.6 visibly crawls; null when "
             "there is too little texture to tell). Fail a high one as flicker. "
