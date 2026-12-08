@@ -17,7 +17,7 @@ before and after of each one. If something looks wrong, you say so in your own
 words ("the moon behind is too grainy") and it tries again. The full video is rendered
 only after you have approved every scene.
 
-![The scene preview: a line to drag between the original and the restored picture, and a box to say what looks wrong](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/scene-preview.jpg)
+![The Scenes screen: the whole film on a timeline, cut into six named scenes, with a box to ask for different cuts](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/scenes.jpg)
 
 ## How it works
 
