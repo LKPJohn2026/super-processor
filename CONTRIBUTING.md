@@ -26,6 +26,7 @@ python -m mypy
 python -m pytest -m 'not gemini_live'
 python -m build
 python -m twine check dist/*
+super-processor self-test
 ```
 
 ### Live Gemini tests (explicit opt-in only)

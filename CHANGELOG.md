@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The README opens with what the program does, a before and after, what you
+  need, what is sent to Google and what it cannot do yet. The technical
+  reference that was there is now in `docs/details.md`.
+
 ## [4.5.5] - 2026-12-07
 
 ### Added

@@ -6,7 +6,7 @@ bundles the work listed under [Web app](#web-app). This file ships in every
 wheel and sdist with it.
 
 The upscale step uses the work listed after that. None of it is bundled: the
-weights are downloaded by the user (see [GPU setup](README.md#gpu-setup)), and
+weights are downloaded by the user (see [Install](README.md#install)), and
 spandrel and PyTorch are installed from PyPI with the `gpu` extra.
 
 ## Web app

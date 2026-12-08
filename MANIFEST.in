@@ -4,6 +4,8 @@ include README.md
 include pyproject.toml
 include setup.py
 recursive-include docs *.md
+# The README loads its pictures from GitHub.
+prune docs/images
 recursive-include src/super_processor *.py *.pyi *.pyx py.typed
 global-exclude *.c
 recursive-exclude src/super_processor *.html
