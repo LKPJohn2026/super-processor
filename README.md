@@ -7,14 +7,14 @@
 
 | Original, 1969 | Restored |
 |:---:|:---:|
-| ![The original film frame](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/before.jpg) | ![The same frame after restoring](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/after.jpg) |
+| ![The lunar module over the Moon, as in the 1969 film: purple and grainy](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/before.jpg) | ![The same frame after restoring: neutral grey, without the grain](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/after.jpg) |
 
 <sub>Footage: NASA, "The Eagle Has Landed: The Flight of Apollo 11" (1969).
 NASA does not endorse this project.</sub>
 
 You give it an old film. It splits the film into scenes and shows you a short
 before and after of each one. If something looks wrong, you say so in your own
-words ("the moon looks purple") and it tries again. The full video is rendered
+words ("the moon behind is too grainy") and it tries again. The full video is rendered
 only after you have approved every scene.
 
 ![The scene preview: a line to drag between the original and the restored picture, and a box to say what looks wrong](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/scene-preview.jpg)
