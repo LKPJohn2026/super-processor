@@ -10,7 +10,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from . import __version__, mean_luma, sum_squares
+from . import __version__, mean_luma, shortcut, sum_squares
 from .diagnose import (
     DiagnosisError,
     diagnose_job_dir,
@@ -27,6 +27,7 @@ from .doctor import (
 from .encoders import SOFTWARE_ENCODER
 from .estimators import EstimatorError, ensure_decoder, estimate_look, write_estimates
 from .jobs import JobError, JobState, JobStore, default_jobs_root
+from .launch import open_wizard
 from .models import apply_llm_plan_patch, list_models
 from .plan import PlanError, plan_job
 from .plans import (
@@ -265,6 +266,30 @@ def build_parser() -> argparse.ArgumentParser:
             "preview the next scene in the background while you look at "
             "this one (uses GPU time and Gemini quota on scenes you may skip)"
         ),
+    )
+    review_cmd.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="only print the address; do not open it",
+    )
+    review_cmd.add_argument(
+        "--tab",
+        action="store_true",
+        help="open a normal browser tab instead of an app window",
+    )
+
+    shortcut_cmd = subparsers.add_parser(
+        "shortcut",
+        help=(
+            "add Super Processor to the Start Menu and desktop (Windows), "
+            "the applications menu (Linux) or the desktop (macOS); it starts "
+            "from this folder"
+        ),
+    )
+    shortcut_cmd.add_argument(
+        "--remove",
+        action="store_true",
+        help="remove the shortcut instead",
     )
 
     plans_cmd = subparsers.add_parser(
@@ -574,6 +599,12 @@ def run_review_command(arguments: argparse.Namespace) -> int:
     # X-Wizard-Token header (or the cookie the open-in-browser URL sets).
     print(f"wizard token: {server.token}", flush=True)
     print(f"open in your browser: {launch_url(base, server.token)}", flush=True)
+    if not getattr(arguments, "no_browser", False):
+        how = open_wizard(
+            server.open_url(), window=not getattr(arguments, "tab", False)
+        )
+        if how:
+            print(f"{how}; close this terminal to stop Super Processor", flush=True)
     if not (web_dist_dir() / "index.html").is_file():
         print(
             "this checkout has no built web app: run `npm ci && npm run "
@@ -586,6 +617,29 @@ def run_review_command(arguments: argparse.Namespace) -> int:
         server.wait()
     except KeyboardInterrupt:
         server.stop()
+    return 0
+
+
+def run_shortcut_command(arguments: argparse.Namespace) -> int:
+    """Make (or remove) the shortcut that starts the wizard."""
+    try:
+        if arguments.remove:
+            removed = shortcut.remove()
+            for path in removed:
+                print(f"removed {path}", flush=True)
+            if not removed:
+                print("there was no shortcut to remove", flush=True)
+            return 0
+        made = shortcut.create(Path.cwd())
+    except (OSError, shortcut.ShortcutError) as exc:
+        print(f"error: {exc}", file=sys.stderr, flush=True)
+        return 1
+    for path in made:
+        print(f"made {path}", flush=True)
+    print(
+        f"it starts Super Processor from {Path.cwd()}, so keep this folder",
+        flush=True,
+    )
     return 0
 
 
@@ -1164,6 +1218,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_segment_command(arguments)
         if command == "review":
             return run_review_command(arguments)
+        if command == "shortcut":
+            return run_shortcut_command(arguments)
         if command == "plans":
             return run_plans_command(arguments)
         if command == "job":

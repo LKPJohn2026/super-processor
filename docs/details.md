@@ -31,7 +31,7 @@ lists. Models never write shell commands.
   segmentation. `libvmaf` is optional for offline regression.
 - A Gemini API key from [Google AI Studio](https://aistudio.google.com/) for the wizard
 - For the upscale itself: an NVIDIA GPU with CUDA, PyTorch, spandrel, and the
-  SPAN weights file (see [Install](../README.md#install))
+  SPAN weights file, which is downloaded the first time it is needed
 
 ## Running it
 
@@ -104,19 +104,25 @@ downloaded folder of videos is never run.
 
 ## GPU setup
 
-[Install](../README.md#install) has the commands: the `gpu` extra (PyTorch 2.6
-or newer and spandrel, which loads the SPAN network) and the SPAN weights. The
-weights link is pinned to the commit that relicensed them as Apache-2.0 (see
-[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)). From a checkout, install
-the extra with `python -m pip install -e ".[dev,gpu]"`.
+[Install](../README.md#install) has the commands for the `gpu` extra
+(PyTorch 2.6 or newer and spandrel, which loads the SPAN network). From a
+checkout, install it with `python -m pip install -e ".[dev,gpu]"`.
+
+The SPAN weights, `2xLiveActionV1_SPAN_490000.pth` (about 9 MB), are fetched
+into `.dogfood/models/SPAN/` the first time a scene needs them, from the
+commit of jcj83429/upscaling that relicensed them as Apache-2.0 (see
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)), over HTTPS from
+GitHub's hosts only, and kept only if their size and sha256 match.
+`SUPER_PROCESSOR_SPAN_DOWNLOAD=0` turns the download off.
 
 `SUPER_PROCESSOR_SPAN_WEIGHTS=/path/to/file.pth` reads the weights from
 another place; `SUPER_PROCESSOR_MODELS` moves the whole models folder (the
 file is then expected in its `SPAN/` folder). The wizard checks the file's
 sha256 before it loads it and names the expected one if it differs; it reads
 the file once and loads those same checked bytes, so a file replaced after
-the check is never used. Keep the models folder private to you (`700`, as
-in the install commands) and do not run from a folder other users can write to.
+the check is never used. Keep the models folder private to you (`700`; the
+download makes it so when it creates it), and do not run from a folder other
+users can write to.
 
 DPIR, the stronger GPU denoiser, needs no setup. A scene gets it only when
 your note on its preview asks for it ("more denoise", "still noisy", "too

@@ -97,6 +97,9 @@ _DISCARD_TIMEOUT_S = 2.0
 TOKEN_HEADER = "X-Wizard-Token"
 # The launch URL's query parameter; the wizard swaps it for the cookie.
 LAUNCH_TOKEN_PARAM = "token"
+# A one-time code for the address `review` opens itself (see OpenCodes).
+OPEN_CODE_PARAM = "open"
+OPEN_CODE_LIFETIME_S = 120.0
 # Media URLs the React shell builds carry the token this way, since a
 # <video> or <img> cannot send a header (and a shell on another origin has
 # no cookie here).
@@ -192,6 +195,44 @@ _MAX_COOKIE_VALUES = 8
 def launch_url(base: str, token: str) -> str:
     """The address to open: it logs the browser in, then drops the token."""
     return f"{base}/?{LAUNCH_TOKEN_PARAM}={quote(token, safe='')}"
+
+
+class OpenCodes:
+    """Codes that log a browser in once, for an address put on a command line.
+
+    `review` opens the wizard by starting a browser with the address as an
+    argument, where other users of the machine can read it in the process
+    list. So that address carries one of these instead of the run's token:
+    it works once, within :data:`OPEN_CODE_LIFETIME_S`, and is then gone.
+    """
+
+    def __init__(self, lifetime_s: float = OPEN_CODE_LIFETIME_S) -> None:
+        self._lifetime_s = lifetime_s
+        self._lock = threading.Lock()
+        self._codes: dict[str, float] = {}
+
+    def _forget_expired(self) -> None:
+        now = time.monotonic()
+        for code, deadline in list(self._codes.items()):
+            if deadline < now:
+                del self._codes[code]
+
+    def mint(self) -> str:
+        code = secrets.token_urlsafe(24)
+        with self._lock:
+            self._forget_expired()
+            self._codes[code] = time.monotonic() + self._lifetime_s
+        return code
+
+    def spend(self, supplied: str) -> bool:
+        """True once for a live code; it is spent either way it is used."""
+        with self._lock:
+            self._forget_expired()
+            for code in list(self._codes):
+                if token_matches(supplied, code):
+                    del self._codes[code]
+                    return True
+        return False
 
 
 def _cookies(headers: Message, name: str) -> list[str]:
@@ -397,27 +438,56 @@ class _GuardedHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _launch(self, path: str, query: str) -> None:
-        """Swap a launch URL's ``?token=`` for the cookie, then drop it.
+    def _launch(
+        self,
+        path: str,
+        query: str,
+        *,
+        param: str = LAUNCH_TOKEN_PARAM,
+        valid: Callable[[str], bool] | None = None,
+    ) -> None:
+        """Swap a launch URL's ``?token=`` (or one-time ``?open=`` code,
+        checked by ``valid``) for the cookie, then drop it.
 
         A wrong token sets nothing and gets 401.
         """
         pairs = parse_qsl(query, keep_blank_values=True)
-        supplied = next((v for k, v in pairs if k == LAUNCH_TOKEN_PARAM), "")
-        if not token_matches(supplied, self.token):
+        supplied = next((v for k, v in pairs if k == param), "")
+        ok = valid(supplied) if valid else token_matches(supplied, self.token)
+        if not ok:
             self._unauthorized(path)
             return
-        rest = [(k, v) for k, v in pairs if k != LAUNCH_TOKEN_PARAM]
+        rest = [(k, v) for k, v in pairs if k != param]
         location = _same_path(path) + (f"?{urlencode(rest)}" if rest else "")
-        self.send_response(303)
-        self.send_header("Location", location)
-        self.send_header(
-            "Set-Cookie",
+        cookie = (
             f"{wizard_cookie_name(self._port())}={self.token}; "
-            "HttpOnly; SameSite=Strict; Path=/",
+            "HttpOnly; SameSite=Strict; Path=/"
         )
-        self.send_header("Content-Length", "0")
+        site = self.headers.get("Sec-Fetch-Site")
+        if site is None or site in _TRUSTED_FETCH_SITES:
+            self.send_response(303)
+            self.send_header("Location", location)
+            self.send_header("Set-Cookie", cookie)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        # Opened from another site (the page `review` hands the browser is a
+        # file:// page): a browser leaves a SameSite=Strict cookie off every
+        # request in a navigation another site started, redirects included,
+        # so after a 303 the app would load without it. This page moves on
+        # from the wizard's own origin, which the browser counts as same-site.
+        body = (
+            "<!doctype html><meta charset='utf-8'>"
+            f"<meta http-equiv='refresh' content='0;url={escape(location)}'>"
+            "<title>Super Processor</title>"
+            f"<p><a href='{escape(location)}'>Open Super Processor</a></p>\n"
+        ).encode()
+        self.send_response(200)
+        self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        self.wfile.write(body)
 
 
 class _LocalHTTPServer(ThreadingHTTPServer):
@@ -610,9 +680,10 @@ def missing_app_page(base: str) -> str:
 
 
 def _wizard_handler(
-    controller: WizardController, token: str
+    controller: WizardController, token: str, open_codes: OpenCodes | None = None
 ) -> type[BaseHTTPRequestHandler]:
     run_token = token
+    codes = open_codes or OpenCodes()
     # ?run=1 GETs that start a long pass on the worker thread. "prefetch"
     # previews the next scene ahead (``--prefetch`` only); the view's
     # segment_preview.next shows how it goes.
@@ -986,6 +1057,11 @@ def _wizard_handler(
             elif LAUNCH_TOKEN_PARAM in query:
                 self._launch(path, parsed.query)
                 return
+            elif OPEN_CODE_PARAM in query:
+                self._launch(
+                    path, parsed.query, param=OPEN_CODE_PARAM, valid=codes.spend
+                )
+                return
             elif self._gate(path, query):
                 return
             try:
@@ -1043,9 +1119,10 @@ class WizardServer:
         if prefetch:
             self.controller.prefetch = True
         self.token = token or new_wizard_token()
+        self.open_codes = OpenCodes()
         self._httpd = _LocalHTTPServer(
             (host, port),
-            _wizard_handler(self.controller, self.token),
+            _wizard_handler(self.controller, self.token, self.open_codes),
         )
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
 
@@ -1059,6 +1136,10 @@ class WizardServer:
     def launch_url(self) -> str:
         """The URL to open in a browser; it carries the token once."""
         return launch_url(self.url, self.token)
+
+    def open_url(self) -> str:
+        """A URL that logs one browser in once, safe on a command line."""
+        return f"{self.url}/?{OPEN_CODE_PARAM}={self.open_codes.mint()}"
 
     def start(self) -> str:
         self._thread.start()

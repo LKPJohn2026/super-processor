@@ -283,6 +283,42 @@ def check_gpu_video() -> list[CheckResult]:
     ]
 
 
+def check_span_weights() -> CheckResult:
+    """Where SPAN's weights are, or that they are fetched for the first scene.
+
+    Only the size is checked here; the hash is checked before every load.
+    """
+    from . import span_sr
+    from .upscale import models_dir
+
+    path = span_sr.span_weights_path(models_dir())
+    pinned = bool(os.environ.get(span_sr.SPAN_WEIGHTS_ENV, "").strip())
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = -1
+    if size == span_sr.SPAN_SIZE:
+        return CheckResult(
+            name="model:span",
+            ok=True,
+            detail=f"SPAN weights are at {path}",
+            path=str(path),
+        )
+    if not pinned and span_sr.download_allowed():
+        detail = (
+            f"{path} is not the SPAN weights ({size} bytes); it is fetched again"
+            if size >= 0
+            else f"fetched from {span_sr.SPAN_URL} (about 9 MB) for the first scene"
+        )
+        return CheckResult(name="model:span", ok=True, detail=detail, path=str(path))
+    return CheckResult(
+        name="model:span",
+        ok=False,
+        detail=f"no SPAN weights at {path}; download {span_sr.SPAN_URL} there",
+        path=str(path),
+    )
+
+
 def check_dpir_weights() -> CheckResult:
     """Where DPIR's weights are, or that they are fetched on first use.
 
@@ -324,6 +360,7 @@ def collect_doctor_report(jobs_dir: Path | None = None) -> list[CheckResult]:
             hint="required for previews, delivery, and export",
         ),
         *check_gpu_video(),
+        check_span_weights(),
         check_dpir_weights(),
         *[
             check_ffmpeg_capability(

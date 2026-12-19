@@ -65,9 +65,9 @@ hours. Don't use footage you wouldn't want to share with Google.
 
 ## Install
 
-**1. Make a folder for it**, with its own Python environment. Always start the
-program from this folder, and activate the environment again in each new
-terminal.
+**1. Make a folder for it**, with its own Python environment. Start the
+program from this folder, after activating the environment in each new
+terminal, or use the shortcut from step 5.
 
 Linux (on Debian and Ubuntu, `sudo apt install python3-venv` first):
 
@@ -95,24 +95,7 @@ PyTorch that pip picks by itself there can't use the graphics card.
 python -m pip install "ancient-processor[gpu]"
 ```
 
-**3. Download the upscaler's weights** (about 9 MB) into the same folder.
-
-Linux:
-
-```bash
-mkdir -p -m 700 .dogfood .dogfood/models .dogfood/models/SPAN
-curl -L -o .dogfood/models/SPAN/2xLiveActionV1_SPAN_490000.pth \
-  https://github.com/jcj83429/upscaling/raw/5d8cdd2e17750b64be39ccab3a8763d91128fe15/2xLiveActionV1_SPAN/2xLiveActionV1_SPAN_490000.pth
-sha256sum .dogfood/models/SPAN/2xLiveActionV1_SPAN_490000.pth
-# 8b166c75831ea7f694d9058ee9c8df8148af8cc1d2b57e69e6581b15cab572f7
-```
-
-Windows: run `mkdir .dogfood\models\SPAN`,
-[download the weights](https://github.com/jcj83429/upscaling/raw/5d8cdd2e17750b64be39ccab3a8763d91128fe15/2xLiveActionV1_SPAN/2xLiveActionV1_SPAN_490000.pth)
-and move the file there without renaming it. The program checks the file
-before it uses it.
-
-**4. Check it:**
+**3. Check it:**
 
 ```bash
 super-processor doctor
@@ -123,14 +106,27 @@ If it prints `CUDA: False`, run `python -m pip uninstall torch torchvision`,
 then the CUDA command from
 [pytorch.org](https://pytorch.org/get-started/locally/).
 
-**5. Start it:**
+**4. Start it:**
 
 ```bash
 super-processor review
 ```
 
-Open the `open in your browser` address it prints. The wizard asks for your
-Gemini key the first time.
+It opens in its own window (in Chrome, Edge, Brave or Vivaldi, whichever you
+have), or in your browser. The wizard asks for your Gemini key the first
+time, and the first scene you preview downloads the upscaler (about 9 MB,
+checked before use). Close the terminal to stop it.
+
+**5. Add a shortcut** (optional), from the same folder:
+
+```bash
+super-processor shortcut
+```
+
+On Windows, Super Processor is then in the Start Menu and on the desktop; on
+Linux, in the applications menu. It starts the program from this folder, with
+no activating needed. A small terminal opens with it: close it to stop
+Super Processor. `super-processor shortcut --remove` takes it away.
 
 ## More
 

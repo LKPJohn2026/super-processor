@@ -56,6 +56,11 @@ def _own_config_dir(
     monkeypatch.setenv("SUPER_PROCESSOR_CONFIG_DIR", str(folder))
     # An exported weights path would send the SPAN tests to the user's file.
     monkeypatch.delenv("SUPER_PROCESSOR_SPAN_WEIGHTS", raising=False)
+    # A test that finds no weights must not fetch them from GitHub; the
+    # download tests turn it back on with their own stand-in opener.
+    monkeypatch.setenv("SUPER_PROCESSOR_SPAN_DOWNLOAD", "0")
+    # `review` opens a browser window; a test run must never do that.
+    monkeypatch.setattr("super_processor.cli.open_wizard", lambda *a, **k: None)
     empty = types.SimpleNamespace(
         get_password=lambda service, name: None,
         set_password=lambda service, name, value: None,

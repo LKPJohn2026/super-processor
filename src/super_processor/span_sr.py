@@ -32,10 +32,13 @@ import importlib
 import io
 import math
 import os
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
+from . import fetch
 from ._dist import GPU_INSTALL_HINT
 from .colour import BT601_WEIGHTS
 from .regions import FEATHER, KINDS, REGION_STRENGTH, Region
@@ -45,6 +48,7 @@ SPAN_SCALE = 2
 SPAN_DIR = "SPAN"
 SPAN_FILE = "2xLiveActionV1_SPAN_490000.pth"
 SPAN_SHA256 = "8b166c75831ea7f694d9058ee9c8df8148af8cc1d2b57e69e6581b15cab572f7"
+SPAN_SIZE = 8_947_821
 # The first commit that carries the Apache-2.0 LICENSE and NOTICE for these
 # (unchanged) bytes. Earlier commits say CC-BY-NC-SA 4.0.
 SPAN_URL = (
@@ -52,6 +56,11 @@ SPAN_URL = (
     "5d8cdd2e17750b64be39ccab3a8763d91128fe15/2xLiveActionV1_SPAN/" + SPAN_FILE
 )
 SPAN_WEIGHTS_ENV = "SUPER_PROCESSOR_SPAN_WEIGHTS"
+SPAN_DOWNLOAD_ENV = "SUPER_PROCESSOR_SPAN_DOWNLOAD"
+# The whole download, however it trickles in: about 5 KB a second.
+_DOWNLOAD_DEADLINE_S = 30 * 60.0
+_LOCK_POLL_S = 0.5
+_DOWNLOAD_LOCK = threading.Lock()
 # Frames per GPU call: about four megapixels of input, which kept a 5090 busy
 # in the bake-off without raising peak memory much (4.1 GB at 1440x1080).
 _BATCH_PIXELS = 4_000_000
@@ -71,21 +80,71 @@ def span_weights_path(models_dir: Path) -> Path:
     return models_dir / SPAN_DIR / SPAN_FILE
 
 
-def resolve_span_weights(models_dir: Path) -> Path:
-    """The weights file, checked by size and hash, or a wizard-facing error."""
+def download_allowed() -> bool:
+    return os.environ.get(SPAN_DOWNLOAD_ENV, "").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
+
+
+def resolve_span_weights(
+    models_dir: Path,
+    *,
+    opener: Callable[[str], IO[bytes]] | None = None,
+    should_stop: Callable[[], None] | None = None,
+) -> Path:
+    """The weights file, checked by hash, fetched first if it is missing or
+    wrong, or a wizard-facing error.
+
+    Fetching them the first time a scene needs them saves a manual download
+    at install, and lets the program start from anywhere (a Start Menu
+    shortcut, say). A file from ``SUPER_PROCESSOR_SPAN_WEIGHTS`` is never
+    replaced or downloaded over, and ``SUPER_PROCESSOR_SPAN_DOWNLOAD=0``
+    turns the download off. ``should_stop`` works as in
+    :func:`.dpir.resolve_weights`.
+    """
     path = span_weights_path(models_dir)
-    if not path.is_file():
-        raise SpanError(
-            f"SPAN weights were not found at {path}. Download {SPAN_URL} "
-            f"(Apache-2.0) there, or set {SPAN_WEIGHTS_ENV} to the file."
-        )
-    digest = _sha256(path)
-    if digest != SPAN_SHA256:
-        raise SpanError(
-            f"{path} is not the expected SPAN weights (sha256 {digest[:12]}..., "
-            f"expected {SPAN_SHA256[:12]}...). Download it again from {SPAN_URL}."
+    pinned = bool(os.environ.get(SPAN_WEIGHTS_ENV, "").strip())
+    with fetch.waiting_lock(_DOWNLOAD_LOCK, should_stop, _LOCK_POLL_S):
+        if path.is_file():
+            digest = _sha256(path)
+            if digest == SPAN_SHA256:
+                return path
+            if pinned or not download_allowed():
+                raise SpanError(
+                    f"{path} is not the expected SPAN weights (sha256 "
+                    f"{digest[:12]}..., expected {SPAN_SHA256[:12]}...). "
+                    f"Download it again from {SPAN_URL}."
+                )
+        elif pinned:
+            raise SpanError(
+                f"SPAN weights were not found at {path} ({SPAN_WEIGHTS_ENV})."
+            )
+        elif not download_allowed():
+            raise SpanError(
+                f"SPAN weights were not found at {path}, and {SPAN_DOWNLOAD_ENV} "
+                f"turns the download off. Download {SPAN_URL} (Apache-2.0) "
+                f"there, or set {SPAN_WEIGHTS_ENV} to the file."
+            )
+        fetch.download(
+            path,
+            fetch.PinnedFile("SPAN", SPAN_URL, SPAN_SIZE, SPAN_SHA256, SpanError),
+            opener or _open_pinned,
+            should_stop=should_stop,
+            deadline_s=_DOWNLOAD_DEADLINE_S,
+            offline=lambda exc: (
+                f"could not download the SPAN weights ({exc}). Download "
+                f"{SPAN_URL} (Apache-2.0) to {path}, or set {SPAN_WEIGHTS_ENV} "
+                "to a copy of it."
+            ),
         )
     return path
+
+
+def _open_pinned(url: str) -> IO[bytes]:  # pragma: no cover - needs network
+    return fetch.open_pinned(url, "SPAN", SpanError)
 
 
 def _sha256(path: Path) -> str:

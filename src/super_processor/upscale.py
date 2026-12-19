@@ -588,7 +588,8 @@ def _span_ready(scale: int) -> _Span:
             "FFmpeg grade. Install the gpu extra "
             f"({GPU_INSTALL_HINT}) and an NVIDIA driver."
         )
-    return _Span(resolve_span_weights(models_dir()))
+    # The first scene fetches the weights; a Stop during that ends it.
+    return _Span(resolve_span_weights(models_dir(), should_stop=_check))
 
 
 def _dpir_weights() -> Path:

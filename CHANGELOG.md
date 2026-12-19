@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `super-processor review` opens the wizard itself, in its own window when
+  Chrome, Edge, Brave or Vivaldi is installed, or else in your browser.
+  `--tab` opens a normal tab and `--no-browser` only prints the address.
+- `super-processor shortcut` adds Super Processor to the Start Menu and
+  desktop on Windows, or the applications menu on Linux. It starts the
+  program from the folder it was made in, without activating anything.
+  `--remove` takes it away.
+
+### Changed
+
+- The upscaler's weights (about 9 MB) are downloaded and checked the first
+  time a scene needs them, so installing no longer has a manual download.
+  `SUPER_PROCESSOR_SPAN_DOWNLOAD=0` turns this off.
+- `super-processor doctor` says where the upscaler's weights are, or that
+  they will be downloaded.
+
+### Fixed
+
+- The wizard's address, opened from another program or page, no longer
+  lands on "This wizard needs its token".
+
 ## [4.5.7] - 2026-12-08
 
 ### Fixed

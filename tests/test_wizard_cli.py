@@ -50,6 +50,9 @@ class _Server:
     def stop(self) -> None:
         self.calls.append("stop")
 
+    def open_url(self) -> str:
+        return "http://127.0.0.1:9/?open=once"
+
 
 @pytest.fixture
 def servers(monkeypatch: pytest.MonkeyPatch) -> type[_Server]:
@@ -268,3 +271,32 @@ def test_render_run_link_starts_the_render_only_on_the_render_step(
             assert json.load(response)["step"] == "done"
     finally:
         server.stop()
+
+
+def test_review_opens_the_one_time_address(
+    tmp_path: Path,
+    servers: type[_Server],
+    capsys: pytest.CaptureFixture[str],
+    web_app: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[tuple[str, bool]] = []
+
+    def fake_open(url: str, *, window: bool = True) -> str:
+        opened.append((url, window))
+        return "opened in a Chrome window"
+
+    monkeypatch.setattr("super_processor.cli.open_wizard", fake_open)
+    args = argparse.Namespace(jobs_dir=tmp_path, job_id=None)
+    assert run_review_command(args) == 0
+    # The run's token is never handed to the browser's command line.
+    assert opened == [("http://127.0.0.1:9/?open=once", True)]
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "opened in a Chrome window; close this terminal to stop Super Processor"
+    )
+    tab = argparse.Namespace(jobs_dir=tmp_path, job_id=None, tab=True)
+    assert run_review_command(tab) == 0
+    assert opened[-1] == ("http://127.0.0.1:9/?open=once", False)
+    quiet = argparse.Namespace(jobs_dir=tmp_path, job_id=None, no_browser=True)
+    assert run_review_command(quiet) == 0
+    assert len(opened) == 2

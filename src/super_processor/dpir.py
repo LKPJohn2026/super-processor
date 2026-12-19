@@ -30,22 +30,18 @@ download off. torch and spandrel are imported only when DPIR runs.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import importlib
 import io
 import os
 import re
 import threading
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import IO, Any
 
+from . import fetch
 from ._dist import GPU_INSTALL_HINT
 from .look import ShotLook
 
@@ -63,19 +59,8 @@ DPIR_SIZE = 130_579_305
 DPIR_URL = "https://github.com/cszn/KAIR/releases/download/v1.0/" + DPIR_FILE
 DPIR_WEIGHTS_ENV = "SUPER_PROCESSOR_DPIR_WEIGHTS"
 DPIR_DOWNLOAD_ENV = "SUPER_PROCESSOR_DPIR_DOWNLOAD"
-# The release asset redirects once, to GitHub's asset storage.
-_DOWNLOAD_HOSTS = frozenset(
-    {
-        "github.com",
-        "release-assets.githubusercontent.com",
-        "objects.githubusercontent.com",
-    }
-)
-_DOWNLOAD_TIMEOUT_S = 60.0
 # The whole download, however it trickles in: about 70 KB a second.
 _DOWNLOAD_DEADLINE_S = 30 * 60.0
-_MAX_REDIRECTS = 5
-_CHUNK = 1 << 20
 # DRUNet halves the picture three times: sides a multiple of 8.
 _MULTIPLE = 8
 # Frames per DRUNet call: it is far heavier than SPAN per pixel (64-512
@@ -189,17 +174,11 @@ def download_allowed() -> bool:
     }
 
 
-def _sha256_file(path: Path) -> str:
-    hasher = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(_CHUNK), b""):
-            hasher.update(block)
-    return hasher.hexdigest()
-
-
 def _matches(path: Path) -> bool:
     try:
-        return path.stat().st_size == DPIR_SIZE and _sha256_file(path) == DPIR_SHA256
+        if path.stat().st_size != DPIR_SIZE:
+            return False
+        return fetch.sha256_file(path) == DPIR_SHA256
     except OSError:
         return False
 
@@ -209,20 +188,9 @@ _DOWNLOAD_LOCK = threading.Lock()
 _LOCK_POLL_S = 0.5
 
 
-@contextlib.contextmanager
 def _download_lock(should_stop: Callable[[], None] | None) -> Any:
-    """Hold :data:`_DOWNLOAD_LOCK`, calling ``should_stop`` while waiting.
-
-    Another render may be downloading for up to :data:`_DOWNLOAD_DEADLINE_S`;
-    a Stop on this one must not wait for that to end.
-    """
-    while not _DOWNLOAD_LOCK.acquire(timeout=_LOCK_POLL_S):
-        if should_stop is not None:
-            should_stop()
-    try:
-        yield
-    finally:
-        _DOWNLOAD_LOCK.release()
+    """Hold :data:`_DOWNLOAD_LOCK`, calling ``should_stop`` while waiting."""
+    return fetch.waiting_lock(_DOWNLOAD_LOCK, should_stop, _LOCK_POLL_S)
 
 
 def resolve_weights(
@@ -266,35 +234,19 @@ def resolve_weights(
     return path
 
 
-class _GitHubOnly(urllib.request.HTTPRedirectHandler):
+class _GitHubOnly(fetch.GitHubOnly):
     """Follow a redirect only over HTTPS to one of GitHub's hosts."""
 
-    max_redirections = _MAX_REDIRECTS
-
-    def redirect_request(
-        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
-    ) -> Any:
-        _require_github(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    name = "DPIR"
+    error = DpirError
 
 
 def _require_github(url: str) -> None:
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https" or (parts.hostname or "") not in _DOWNLOAD_HOSTS:
-        raise DpirError(
-            f"refusing to fetch the DPIR weights from {parts.scheme}://"
-            f"{parts.hostname or ''}: only GitHub over HTTPS is allowed"
-        )
+    fetch.require_github(url, "DPIR", DpirError)
 
 
 def _open_pinned(url: str) -> IO[bytes]:  # pragma: no cover - needs network
-    _require_github(url)
-    opener = urllib.request.build_opener(_GitHubOnly())
-    request = urllib.request.Request(url, headers={"User-Agent": "super-processor"})
-    response: IO[bytes] = opener.open(request, timeout=_DOWNLOAD_TIMEOUT_S)
-    final = getattr(response, "geturl", lambda: url)()
-    _require_github(final)
-    return response
+    return fetch.open_pinned(url, "DPIR", DpirError)
 
 
 def _download(
@@ -302,52 +254,15 @@ def _download(
     opener: Callable[[str], IO[bytes]],
     should_stop: Callable[[], None] | None = None,
 ) -> None:
-    """Fetch :data:`DPIR_URL` into ``path``; only a file with the pinned size
-    and hash is ever put there (an atomic rename of a private temp file)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.part")
-    hasher = hashlib.sha256()
-    got = 0
-    deadline = time.monotonic() + _DOWNLOAD_DEADLINE_S
-    try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as out:
-            try:
-                response = opener(DPIR_URL)
-            except (OSError, urllib.error.URLError) as exc:
-                raise DpirError(_offline(path, exc)) from exc
-            with contextlib.closing(response):
-                while True:
-                    if should_stop is not None:
-                        should_stop()
-                    if time.monotonic() > deadline:
-                        raise DpirError(
-                            _offline(path, TimeoutError("the download took too long"))
-                        )
-                    try:
-                        block = response.read(_CHUNK)
-                    except OSError as exc:
-                        raise DpirError(_offline(path, exc)) from exc
-                    if not block:
-                        break
-                    got += len(block)
-                    if got > DPIR_SIZE:
-                        raise DpirError(
-                            f"the DPIR download from {DPIR_URL} is larger than "
-                            f"{DPIR_SIZE} bytes; nothing was kept"
-                        )
-                    hasher.update(block)
-                    out.write(block)
-        if got != DPIR_SIZE or hasher.hexdigest() != DPIR_SHA256:
-            raise DpirError(
-                f"the DPIR download from {DPIR_URL} is not the expected file "
-                f"({got} bytes, sha256 {hasher.hexdigest()[:12]}...); nothing "
-                "was kept"
-            )
-        os.replace(tmp, path)
-    finally:
-        with contextlib.suppress(OSError):
-            tmp.unlink()
+    """Fetch :data:`DPIR_URL` into ``path`` (see :func:`.fetch.download`)."""
+    fetch.download(
+        path,
+        fetch.PinnedFile("DPIR", DPIR_URL, DPIR_SIZE, DPIR_SHA256, DpirError),
+        opener,
+        should_stop=should_stop,
+        deadline_s=_DOWNLOAD_DEADLINE_S,
+        offline=lambda exc: _offline(path, exc),
+    )
 
 
 def _offline(path: Path, exc: BaseException) -> str:

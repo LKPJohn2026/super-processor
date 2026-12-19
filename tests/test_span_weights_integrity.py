@@ -144,3 +144,104 @@ def test_every_pip_install_line_names_the_published_distribution() -> None:
             if name != _dist.DIST_NAME:
                 offenders.append(f"{path.relative_to(ROOT)}: {name}")
     assert offenders == []
+
+
+# -- fetched on first use --------------------------------------------------
+
+
+class _Response(io.BytesIO):
+    def __init__(self, data: bytes, fail: bool = False) -> None:
+        super().__init__(data)
+        self.fail = fail
+
+    def read(self, size: int | None = -1) -> bytes:
+        if self.fail:
+            raise ConnectionResetError("connection reset")
+        return super().read(size)
+
+
+@pytest.fixture
+def fetchable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """GOOD is the pinned file and the download is on; returns the models dir."""
+    monkeypatch.setattr(span_sr, "SPAN_SHA256", hashlib.sha256(GOOD).hexdigest())
+    monkeypatch.setattr(span_sr, "SPAN_SIZE", len(GOOD))
+    monkeypatch.delenv(span_sr.SPAN_DOWNLOAD_ENV, raising=False)
+    return tmp_path / "models"
+
+
+def _serve(data: bytes, seen: list[str], fail: bool = False) -> Any:
+    def open_url(url: str) -> _Response:
+        seen.append(url)
+        return _Response(data, fail)
+
+    return open_url
+
+
+def test_missing_weights_are_fetched_once(fetchable: Path) -> None:
+    seen: list[str] = []
+    path = span_sr.resolve_span_weights(fetchable, opener=_serve(GOOD, seen))
+    assert seen == [span_sr.SPAN_URL]
+    assert path == fetchable / span_sr.SPAN_DIR / span_sr.SPAN_FILE
+    assert path.read_bytes() == GOOD
+    assert sorted(p.name for p in path.parent.iterdir()) == [span_sr.SPAN_FILE]
+    assert span_sr.resolve_span_weights(fetchable, opener=_serve(b"", seen)) == path
+    assert seen == [span_sr.SPAN_URL]
+
+
+def test_a_wrong_file_is_replaced(fetchable: Path) -> None:
+    path = fetchable / span_sr.SPAN_DIR / span_sr.SPAN_FILE
+    path.parent.mkdir(parents=True)
+    path.write_bytes(BAD)
+    span_sr.resolve_span_weights(fetchable, opener=_serve(GOOD, []))
+    assert path.read_bytes() == GOOD
+
+
+@pytest.mark.parametrize(
+    ("served", "fail", "message"),
+    [
+        (BAD, False, "not the expected file"),
+        (GOOD + b"!", False, "larger than"),
+        (GOOD, True, "could not download the SPAN weights"),
+    ],
+)
+def test_a_bad_download_keeps_nothing(
+    fetchable: Path, served: bytes, fail: bool, message: str
+) -> None:
+    with pytest.raises(SpanError, match=message):
+        span_sr.resolve_span_weights(fetchable, opener=_serve(served, [], fail))
+    folder = fetchable / span_sr.SPAN_DIR
+    assert list(folder.iterdir()) == []
+
+
+def test_a_named_file_is_never_downloaded_over(
+    fetchable: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mine = tmp_path / "mine.pth"
+    monkeypatch.setenv(span_sr.SPAN_WEIGHTS_ENV, str(mine))
+    seen: list[str] = []
+    with pytest.raises(SpanError, match="were not found"):
+        span_sr.resolve_span_weights(fetchable, opener=_serve(GOOD, seen))
+    mine.write_bytes(BAD)
+    with pytest.raises(SpanError, match="not the expected SPAN weights"):
+        span_sr.resolve_span_weights(fetchable, opener=_serve(GOOD, seen))
+    assert seen == [] and mine.read_bytes() == BAD
+
+
+def test_the_download_can_be_turned_off(
+    fetchable: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(span_sr.SPAN_DOWNLOAD_ENV, "0")
+    seen: list[str] = []
+    with pytest.raises(SpanError, match="turns the download off") as caught:
+        span_sr.resolve_span_weights(fetchable, opener=_serve(GOOD, seen))
+    assert span_sr.SPAN_URL in str(caught.value) and seen == []
+
+
+def test_the_pinned_url_redirects_only_within_github() -> None:
+    assert span_sr.SPAN_URL.startswith("https://github.com/jcj83429/upscaling/raw/")
+    fetch_module = importlib.import_module("super_processor.fetch")
+    fetch_module.require_github(
+        "https://raw.githubusercontent.com/jcj83429/upscaling/x", "SPAN", SpanError
+    )
+    with pytest.raises(SpanError, match="only GitHub over HTTPS"):
+        fetch_module.require_github("https://raw.evil.example/x", "SPAN", SpanError)
