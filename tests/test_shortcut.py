@@ -68,6 +68,14 @@ def _unquote_exec(value: str) -> list[str]:
     return args
 
 
+# Desktop entries are made only on Linux, where paths use "/"; on Windows
+# the workdir and Python paths would have backslashes the expectations lack.
+_POSIX_PATHS = pytest.mark.skipif(
+    sys.platform == "win32", reason="Linux desktop entries hold POSIX paths"
+)
+
+
+@_POSIX_PATHS
 def test_desktop_entry_round_trips_awkward_paths() -> None:
     argv = ['/opt/Dự án/a "b" $HOME `x` \\y 100%/python', "-m", "super_processor"]
     workdir = Path("/home/me/Dự án/a\\b")
@@ -92,6 +100,7 @@ def test_a_control_character_in_a_path_is_refused(bad: str) -> None:
 # -- Linux -----------------------------------------------------------------------
 
 
+@_POSIX_PATHS
 def test_linux_create_and_remove(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
