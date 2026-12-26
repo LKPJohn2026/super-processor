@@ -349,6 +349,22 @@ def test_requirement_locks_are_fully_hashed(name: str) -> None:
         assert re.search(r"--hash=sha256:[0-9a-f]{64}", line), line
 
 
+@pytest.mark.parametrize(
+    ("name", "platform_only"),
+    [
+        ("build.txt", {"colorama", "exceptiongroup", "tomli"}),
+        ("tools.txt", {"colorama", "pywin32-ctypes"}),
+    ],
+)
+def test_requirement_locks_cover_every_platform(
+    name: str, platform_only: set[str]
+) -> None:
+    """A lock resolved for one system lacks packages the other systems need."""
+    text = (REQUIREMENTS / name).read_text(encoding="utf-8")
+    conditional = set(re.findall(r"^([A-Za-z0-9_.-]+)==\S+ ; ", text, re.M))
+    assert platform_only <= conditional, "regenerate with uv pip compile --universal"
+
+
 def test_tools_lock_agrees_with_build_lock() -> None:
     build, tools = _pins(REQUIREMENTS / "build.txt"), _pins(REQUIREMENTS / "tools.txt")
     assert {"build", "cibuildwheel", "twine"} <= set(tools)
@@ -365,4 +381,14 @@ def test_dependabot_watches_actions_python_and_web() -> None:
     assert ("npm", "/web") in entries
     assert ("github-actions", "/") in entries
     assert ("pip", "/") in entries
-    assert ("pip", "/.github/requirements") in entries
+    # Dependabot cannot rebuild the universal locks there; see dependabot.yml.
+    assert not [d for _, d in entries if d.startswith("/.github/requirements")]
+
+
+def test_dependabot_leaves_the_build_backend_alone() -> None:
+    """Its pins must change with build.in and the locks, which it cannot do."""
+    data = _load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    (entry,) = [u for u in data["updates"] if u["package-ecosystem"] == "pip"]
+    ignored = {rule["dependency-name"] for rule in entry["ignore"]}
+    names = {re.split(r"[\[=]", s)[0].lower() for s in _build_system_requires()}
+    assert names <= ignored

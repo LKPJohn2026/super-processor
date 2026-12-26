@@ -1,5 +1,9 @@
 version: 2
 updates:
+  # There is no entry for /.github/requirements on purpose. Dependabot rebuilds
+  # those hash-pinned locks with pip-compile for its own Linux Python, which
+  # drops the packages only Windows or older Pythons need, so the release can
+  # no longer install them. Bump that toolchain by hand: see CONTRIBUTING.md.
   - package-ecosystem: pip
     directory: /
     schedule:
@@ -7,16 +11,12 @@ updates:
     groups:
       development-dependencies:
         dependency-type: development
-
-  # Hash-pinned release toolchain (build.txt, tools.txt). Regenerate both files
-  # with the uv pip compile command in their headers if a bump PR fails CI.
-  - package-ecosystem: pip
-    directory: /.github/requirements
-    schedule:
-      interval: weekly
-    groups:
-      release-toolchain:
-        patterns: ["*"]
+    # The build backend's pins must change together with build.in and both
+    # locks, so a pull request that bumps only pyproject.toml can never pass.
+    ignore:
+      - dependency-name: cython
+      - dependency-name: setuptools
+      - dependency-name: setuptools-scm
 
   # Actions are pinned to commit SHAs with a "# vX.Y.Z" comment; Dependabot
   # bumps the SHA and the comment together.

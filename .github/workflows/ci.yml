@@ -70,6 +70,21 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
+      # The release installs these locks on all three systems, but the package
+      # job below only runs on Linux. A lock missing a Windows-only or old-Python
+      # package has to fail here, not after a tag is pushed.
+      - name: Check the release build lock installs here
+        run: >
+          python -m pip install --dry-run --ignore-installed
+          --require-hashes -r .github/requirements/build.txt
+
+      # tools.txt is only ever installed on the release's own Python.
+      - name: Check the release tools lock installs here
+        if: matrix.python == '3.14'
+        run: >
+          python -m pip install --dry-run --ignore-installed
+          --require-hashes -r .github/requirements/tools.txt
+
       - name: Install FFmpeg
         if: runner.os == 'Linux'
         run: |

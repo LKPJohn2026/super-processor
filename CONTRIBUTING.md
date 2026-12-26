@@ -175,6 +175,10 @@ does not touch `.venv`). Bump the `--exclude-newer` date in both commands to
 about two weeks before today, so a release that appeared only days ago is not
 picked up.
 
+Always regenerate both files, `build.txt` first. Dependabot does not watch
+these versions, because it cannot write locks that work on every system, so
+check for new ones by hand now and then.
+
 These settings live in GitHub, not in the repository, and must be set by a
 maintainer:
 
