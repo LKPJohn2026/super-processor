@@ -8,7 +8,7 @@
 NASA does not endorse this project.</sub>
 
 It's free and open source, it runs on Windows and Linux, and the main things
-you'll need are an NVIDIA graphics card and a Google Gemini key (the free tier
+you'll need are a dedicated graphics card and a Google Gemini key (the free tier
 is usually plenty).
 Gemini gets a small, silent copy, some stills and your notes for 48 hours, but the
 full-quality video [never leaves your computer](#what-leaves-your-computer).
