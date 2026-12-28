@@ -1,35 +1,33 @@
 # Super Processor
 
-[![CI](https://github.com/LKPJohn2026/super-processor/actions/workflows/ci.yml/badge.svg)](https://github.com/LKPJohn2026/super-processor/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/ancient-processor)](https://pypi.org/project/ancient-processor/)
+**Restore old video on your own graphics card. You approve every scene before the full video is made.**
 
-**Restore old video on your own graphics card, and approve every scene first.**
-
-| Original, 1969 | Restored |
-|:---:|:---:|
-| ![The lunar module over the Moon, as in the 1969 film: purple and grainy](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/before.jpg) | ![The same frame after restoring: neutral grey, without the grain](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/after.jpg) |
+![A line sweeps across film of the lunar module over the Moon. Left of the line is the 1969 original, purple and grainy. Right of it is the restored film, neutral grey and clean.](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/before-after.webp)
 
 <sub>Footage: NASA, "The Eagle Has Landed: The Flight of Apollo 11" (1969).
 NASA does not endorse this project.</sub>
 
-You give it an old film. It splits the film into scenes and shows you a short
-before and after of each one. If something looks wrong, you say so in your own
-words ("the moon behind is too grainy") and it tries again. The full video is rendered
-only after you have approved every scene.
+**Free and open source, for Windows and Linux.** You need an NVIDIA graphics
+card and a Google Gemini key, whose free tier is usually enough. Gemini gets a
+small, silent copy, some stills and your notes; the full-quality video
+[stays on your computer](#what-leaves-your-computer).
+
+**[Install it](#install)**
+
+[![CI](https://github.com/LKPJohn2026/super-processor/actions/workflows/ci.yml/badge.svg)](https://github.com/LKPJohn2026/super-processor/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/ancient-processor)](https://pypi.org/project/ancient-processor/)
+
+## You decide, scene by scene
+
+1. **Drop in a video.** Google's Gemini watches a small, silent copy, splits it
+   into scenes and suggests settings for each.
+2. **Compare before and after.** Something off? Say it in your own words, like
+   "the moon behind is too grainy", and get a new preview. The upscaler can
+   add texture of its own, so nothing goes ahead without your yes.
+3. **Make the full video.** Your graphics card does the work and the original
+   sound is kept. Compare it with the original before you keep it.
 
 ![The Scenes screen: the whole film on a timeline, cut into six named scenes, with a box to ask for different cuts](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/scenes.jpg)
-
-## How it works
-
-1. **Choose a video.** Google's Gemini watches a small, silent copy, finds the
-   scenes and suggests settings for each.
-2. **Check each scene.** Drag the line between original and restored. Approve
-   it, or write a note and get a new preview.
-3. **Render.** Your graphics card does the work, and the original sound is
-   kept.
-4. **Compare the result** with the original before you keep it.
-
-It is a web page that runs on your own computer. It is free and open source.
 
 ## What you need
 
@@ -41,27 +39,6 @@ It is a web page that runs on your own computer. It is free and open source.
 - **[FFmpeg](https://ffmpeg.org/download.html) 6 or newer** with `ffprobe`, both
   on your PATH (Windows: `winget install Gyan.FFmpeg`; Ubuntu 24.04 or newer:
   `sudo apt install ffmpeg`).
-
-## What leaves your computer
-
-| Stays on your computer | Goes to Google Gemini |
-|---|---|
-| The full-quality video | A small silent copy (up to 960 px) |
-| The sound | Still pictures from each scene, before and after restoring |
-| The restored video | The notes you write |
-
-The small copy is deleted when the render starts, or by Google after about 48
-hours. Don't use footage you wouldn't want to share with Google.
-[More on what is sent](https://github.com/LKPJohn2026/super-processor/blob/main/docs/details.md#what-is-sent-to-google).
-
-## What it can't do yet
-
-- Videos over 1080p or 30 minutes, or with a variable frame rate, are refused.
-- It does not deinterlace, so captures with comb lines on movement (most VHS
-  and camcorder tapes) keep them.
-- It makes a picture cleaner and up to twice the size. It can't bring back
-  detail that was never recorded, and the upscaler does add some fine texture
-  of its own. That is why you check each scene.
 
 ## Install
 
@@ -127,6 +104,27 @@ On Windows, Super Processor is then in the Start Menu and on the desktop; on
 Linux, in the applications menu. It starts the program from this folder, with
 no activating needed. A small terminal opens with it: close it to stop
 Super Processor. `super-processor shortcut --remove` takes it away.
+
+## What leaves your computer
+
+| Stays on your computer | Goes to Google Gemini |
+|---|---|
+| The full-quality video | A small silent copy (up to 960 px) |
+| The sound | Still pictures from each scene, before and after restoring |
+| The restored video | The notes you write |
+
+The small copy is deleted when the render starts, or by Google after about 48
+hours. Don't use footage you wouldn't want to share with Google.
+[More on what is sent](https://github.com/LKPJohn2026/super-processor/blob/main/docs/details.md#what-is-sent-to-google).
+
+## What it can't do yet
+
+- Videos over 1080p or 30 minutes, or with a variable frame rate, are refused.
+- It does not deinterlace, so captures with comb lines on movement (most VHS
+  and camcorder tapes) keep them.
+- It makes a picture cleaner and up to twice the size. It can't bring back
+  detail that was never recorded, and the upscaler does add some fine texture
+  of its own. That is why you check each scene.
 
 ## More
 
