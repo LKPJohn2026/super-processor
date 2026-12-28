@@ -1,6 +1,6 @@
 # Super Processor
 
-**Clean up old video on your own graphics card, one scene at a time, and nothing gets made in full until you've said yes to all of them.**
+**Clean up old video on your own graphics card, with your approval, one scene at a time.**
 
 ![A line sweeps across film of the lunar module over the Moon. Left of the line is the 1969 original, purple and grainy. Right of it is the restored film, neutral grey and clean.](https://raw.githubusercontent.com/LKPJohn2026/super-processor/main/docs/images/before-after.webp)
 
@@ -10,7 +10,7 @@ NASA does not endorse this project.</sub>
 It's free and open source, it runs on Windows and Linux, and the main things
 you'll need are an NVIDIA graphics card and a Google Gemini key (the free tier
 is usually plenty).
-Gemini gets a small, silent copy, some stills and your notes, but the
+Gemini gets a small, silent copy, some stills and your notes for 48 hours, but the
 full-quality video [never leaves your computer](#what-leaves-your-computer).
 
 **[Install it](#install)**
@@ -23,7 +23,7 @@ full-quality video [never leaves your computer](#what-leaves-your-computer).
 1. **Drop in a video.** Google's Gemini watches a small, silent copy, splits it
    into scenes and suggests settings for each one.
 2. **Look at the before and after.** If something's off, just tell it, like "the
-   moon behind is too grainy", and it tries again. It's worth a proper look,
+   moon behind is too grainy", and it tries again. Work with the program like a senior video editor,
    since the upscaler sometimes adds texture of its own.
 3. **Make the full video.** Your graphics card does the heavy lifting, the
    original sound stays, and you can check it against the original before you
@@ -33,7 +33,7 @@ full-quality video [never leaves your computer](#what-leaves-your-computer).
 
 ## What you need
 
-- An **NVIDIA graphics card**, because without one you can look at the scenes but
+- A **dedicated graphics card**, because without one you can look at the scenes but
   not preview or render them.
 - A **[Gemini API key](https://aistudio.google.com/apikey)** from Google, where
   you'll usually stay within the
