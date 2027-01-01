@@ -125,6 +125,9 @@ unpacked artifacts ignored and unstaged.
 - Update `README.md` or `docs/` when public behavior or decisions change.
 - Explain any performance trade-off in Cython changes.
 - Confirm that CI passes on Linux, macOS, and Windows.
+  When GitHub has no macOS machine free, it drops those jobs after 15 minutes
+  and CI turns red without a failed test; `retry-dropped.yml` asks again, up to
+  five times. A release run is not retried: use "Re-run failed jobs" there.
 
 ## Releases
 
@@ -152,9 +155,11 @@ everything it runs is pinned:
   to a tag or branch such as `@v7` or `@release/v1`.
 - Workflow-level `permissions` are read-only. Only the jobs that need more get
   it: `github-release` (`contents: write`, runs only GitHub's own actions and
-  the `gh` CLI), `pypi` (`id-token: write`, in the `pypi` environment) and the
+  the `gh` CLI), `pypi` (`id-token: write`, in the `pypi` environment), the
   Pages `deploy` job (`pages: write`, `id-token: write`, in `github-pages`, on
-  pushes to `main` only). Pull-request runs never get a write token.
+  pushes to `main` only) and the `retry-dropped.yml` job (`actions: write`, runs
+  only the `gh` CLI, never repository code). Pull-request runs never get a
+  write token.
 - The build toolchain is exact. `[build-system].requires` in `pyproject.toml`
   uses `==` pins that match `.github/requirements/build.in`. The release (and
   the CI `package` job) installs `.github/requirements/build.txt` and

@@ -1,0 +1,61 @@
+name: Retry dropped jobs
+
+# GitHub drops a job it finds no machine for within 15 minutes, and the whole
+# CI run then counts as failed although no test ran. That happens when macOS
+# runners are scarce. This asks for those jobs again and touches nothing else:
+# a run in which any job really failed is left red for a person to read.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    name: Ask for a machine again
+    # Six tries in all. A run replaced by a newer push ends as "cancelled", not
+    # "failure". Runs from forks are left alone: this job can write.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 6 &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Needed to rerun a job. This job checks out and runs no repository code.
+    permissions:
+      actions: write
+    steps:
+      - name: Rerun the jobs that never got a machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          # A dropped job has no runner and no steps.
+          verdict=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '
+            [.jobs[] | select(.conclusion | IN("success", "skipped", "neutral") | not)
+              | .conclusion == "cancelled" and (.runner_name // "") == ""
+                and (.steps | length) == 0]
+            | if length > 0 and all then "dropped" else "failed" end')
+          if [ "$verdict" != "dropped" ]; then
+            echo "A job really failed; leaving the run as it is."
+            exit 0
+          fi
+          # A rerun joins ci.yml's concurrency group, so rerunning an old
+          # commit would cancel the run of a newer one. The branch filter goes by
+          # name alone, so a fork's branch of the same name has to be left out.
+          newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$WORKFLOW_ID/runs" \
+            -f branch="$BRANCH" -F per_page=100 --jq '
+              [.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO)]
+              | .[0].id')
+          if [ "$newest" != "$RUN_ID" ]; then
+            echo "A newer CI run exists for this branch; not retrying this one."
+            exit 0
+          fi
+          gh run rerun "$RUN_ID" --failed
+          echo "Asked GitHub for the dropped jobs again."

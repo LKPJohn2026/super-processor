@@ -7,7 +7,12 @@ Python build tools to exact versions with hashes.
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -293,6 +298,88 @@ def test_pages_deploys_only_from_main_pushes() -> None:
     assert deploy["if"] == main_push
     upload = [s for s in _steps(build) if "upload-pages-artifact" in str(s.get("uses"))]
     assert [s["if"] for s in upload] == [main_push]
+
+
+def _retry_job() -> dict[str, Any]:
+    data = _load((WORKFLOWS / "retry-dropped.yml").read_text(encoding="utf-8"))
+    assert data["on"] == {"workflow_run": {"workflows": ["CI"], "types": ["completed"]}}
+    (job,) = data["jobs"].values()
+    assert isinstance(job, dict)
+    return job
+
+
+def test_retry_only_reruns_failed_runs_of_this_repository() -> None:
+    """It holds a write token on workflow_run, so all three limits must hold."""
+    job = _retry_job()
+    assert job["permissions"] == {"actions": "write"}
+    assert not [s for s in _steps(job) if "uses" in s]
+    assert " ".join(job["if"].split()) == (
+        "github.event.workflow_run.conclusion == 'failure' && "
+        "github.event.workflow_run.run_attempt < 6 && "
+        "github.event.workflow_run.head_repository.full_name == github.repository"
+    )
+
+
+# Stands in for the gh CLI: answers the two queries from files, through the
+# script's own --jq filters, and records a rerun instead of asking for one.
+FAKE_GH = """\
+#!/usr/bin/env bash
+set -eu
+if [ "$1" = run ]; then echo "$*" >> "$FAKE/calls"; exit 0; fi
+[ "$1" = api ]
+case "$*" in
+  */runs/5/jobs*) file=jobs ;;
+  */workflows/7/runs*) file=runs ;;
+  *) exit 1 ;;
+esac
+while [ "$1" != --jq ]; do shift; done
+jq -r "$2" "$FAKE/$file.json"
+"""
+PASSED = {"conclusion": "success", "runner_name": "GitHub Actions 1", "steps": [{}]}
+SKIPPED = {"conclusion": "skipped", "runner_name": "", "steps": []}
+DROPPED = {"conclusion": "cancelled", "runner_name": "", "steps": []}
+FAILED = {"conclusion": "failure", "runner_name": "GitHub Actions 2", "steps": [{}]}
+STOPPED = {"conclusion": "cancelled", "runner_name": "GitHub Actions 3", "steps": [{}]}
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or not (shutil.which("bash") and shutil.which("jq")),
+    reason="runs the workflow's bash script, with jq in place of gh's own",
+)
+@pytest.mark.parametrize(
+    ("jobs", "runs", "reruns"),
+    [
+        ([PASSED, DROPPED, SKIPPED], [(5, "me/repo")], True),
+        ([PASSED, DROPPED], [(9, "fork/repo"), (5, "me/repo")], True),
+        ([PASSED, DROPPED, FAILED], [(5, "me/repo")], False),
+        ([DROPPED, STOPPED], [(5, "me/repo")], False),
+        ([PASSED, SKIPPED], [(5, "me/repo")], False),
+        ([PASSED, DROPPED], [(9, "me/repo"), (5, "me/repo")], False),
+    ],
+    ids=["dropped", "fork-is-newer", "real-failure", "stopped", "none", "newer-run"],
+)
+def test_retry_script_reruns_only_dropped_jobs(
+    tmp_path: Path, jobs: list[Any], runs: list[tuple[int, str]], reruns: bool
+) -> None:
+    (tmp_path / "jobs.json").write_text(json.dumps({"jobs": jobs}))
+    listed = [{"id": n, "head_repository": {"full_name": r}} for n, r in runs]
+    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": listed}))
+    gh = tmp_path / "gh"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    (step,) = _steps(_retry_job())
+    env = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "FAKE": str(tmp_path),
+        "GH_REPO": "me/repo",
+        "RUN_ID": "5",
+        "WORKFLOW_ID": "7",
+        "BRANCH": "main",
+    }
+    subprocess.run(["bash", "-c", step["run"]], env=env, check=True)
+    calls = tmp_path / "calls"
+    made = calls.read_text().splitlines() if calls.exists() else []
+    assert made == (["run rerun 5 --failed"] if reruns else [])
 
 
 # --- build toolchain --------------------------------------------------------
